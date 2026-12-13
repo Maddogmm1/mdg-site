@@ -107,7 +107,7 @@ async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.
       ${bar(j.devices,itemsOf(r).filter(i=>i.kind==="fitted").length,itemsOf(r).filter(i=>i.kind==="not_fitted").length)}
       <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
   h+=`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
-    <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. Your ticks stay on this phone until you press <b>Send results</b>.</p>
+    <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
     ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
   m.innerHTML=h;
   $("#eng").onchange=e=>setEngineer(e.target.value.trim());

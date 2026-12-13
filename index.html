@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F2A37">
+<meta name="product" content="MDG">
+<link rel="manifest" href="manifest.webmanifest">
+<title>MDG Site</title>
+<style>
+:root{--ink:#1F2A37;--muted:#5B6675;--line:#D5DAE1;--bg:#F4F6F8;--card:#fff;--go:#1B7F3B;--stop:#B42318;--move:#B54708;--todo:#475467;--accent:#1F5FBF}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;min-height:54px}
+header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{background:transparent;color:#fff;border:1px solid #ffffff55;border-radius:8px;padding:7px 11px;font-size:15px}
+main{padding:14px;max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+.muted{color:var(--muted);font-size:14px}
+.big{font-size:18px;font-weight:600}
+button.primary,label.primary{display:block;width:100%;text-align:center;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:14px;font-size:17px;font-weight:600}
+button.go{background:var(--go)}button.stop{background:var(--stop)}button.move{background:var(--move)}
+button.plain{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:16px}
+.bar{height:8px;border-radius:4px;background:#E4E7EC;overflow:hidden;display:flex;margin-top:8px}
+.bar i{display:block;height:100%}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-size:15px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+input[type=text],textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
+textarea{min-height:70px}
+.list button.floor{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;font:inherit}
+#plan{position:fixed;inset:54px 0 0 0;overflow:hidden;background:#fff;touch-action:none}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#stage img{display:block;user-select:none;-webkit-user-drag:none}
+#stage svg{position:absolute;left:0;top:0;overflow:visible}
+.tools{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;gap:8px}
+.tools button{width:52px;height:52px;border-radius:26px;border:1px solid var(--line);background:#fff;font-size:22px;box-shadow:0 2px 6px #0002}
+.legend{position:fixed;left:10px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:6;background:#fffe;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -6px 24px #0003;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:86vh;overflow:auto;transform:translateY(110%);transition:transform .2s}
+.sheet.open{transform:none}
+.scrim{position:fixed;inset:0;background:#0006;z-index:9;display:none}.scrim.open{display:block}
+.state{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;font-weight:600;color:#fff}
+.s-todo{background:var(--todo)}.s-fitted{background:var(--go)}.s-not_fitted{background:var(--stop)}.s-added{background:var(--accent)}
+.photo{max-width:100%;border-radius:10px;margin-top:8px}
+.banner{position:fixed;left:12px;right:12px;top:64px;z-index:8;background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;display:none}
+.notice{background:#FFF6E5;border:1px solid #F5C26B;border-radius:10px;padding:10px 12px;font-size:14px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header><button id="back" class="hide" aria-label="Back">‹ Back</button><h1 id="title">Site</h1><button id="send" class="hide">Send results</button></header>
+<main id="main"></main>
+<div id="plan" class="hide"><div id="stage"><img id="img" alt="Floor plan"><svg id="pins"></svg></div></div>
+<div id="tools" class="tools hide"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="next" aria-label="Next device to do" title="Next to do">→</button><button id="add" aria-label="Add a device not on the design" title="Add a device">＋●</button></div>
+<div id="legend" class="legend hide">● to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b></div>
+<div id="banner" class="banner"></div>
+<div id="scrim" class="scrim"></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true"></div>
+<input id="photoIn" type="file" accept="image/*" capture="environment" class="hide">
+<script>
+"use strict";
+/* MDG Site, version 1. A job is opened from the .mdgsite file the office sends; every tick stays on this phone
+   (IndexedDB) until it is sent back as a .mdgresults file. It records what the engineer says was done: it
+   approves and certifies nothing. */
+const PRODUCT=(document.querySelector("meta[name=product]")||{}).content||"MDG";document.title=PRODUCT+" Site";
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const REASONS=["Ceiling not ready","No access","Client asked to leave out","Wrong part on site","Other"];
+let db=null, memory={jobs:{},results:{}}, job=null, results=null, floorIdx=-1, view={s:1,x:0,y:0}, mode=null, pending=null;
+
+/* ---------------------------------------------------------------- storage (IndexedDB, else memory) */
+function openDb(){return new Promise(res=>{try{const r=indexedDB.open("mdg-site",1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore("jobs");r.result.createObjectStore("results")};
+  r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
+function put(store,key,val){if(!db){memory[store][key]=val;return Promise.resolve()}
+  return new Promise((res,rej)=>{const t=db.transaction(store,"readwrite");t.objectStore(store).put(val,key);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+function get(store,key){if(!db)return Promise.resolve(memory[store][key]);
+  return new Promise(res=>{const r=db.transaction(store).objectStore(store).get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>res(undefined)})}
+function all(store){if(!db)return Promise.resolve(Object.values(memory[store]));
+  return new Promise(res=>{const r=db.transaction(store).objectStore(store).getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>res([])})}
+function del(store,key){if(!db){delete memory[store][key];return Promise.resolve()}
+  return new Promise(res=>{const t=db.transaction(store,"readwrite");t.objectStore(store).delete(key);t.oncomplete=res;t.onerror=res})}
+function engineer(){try{return localStorage.getItem("mdg-site-engineer")||""}catch(e){return ""}}
+function setEngineer(n){try{localStorage.setItem("mdg-site-engineer",n)}catch(e){}}
+function say(t,ms=2600){const b=$("#banner");b.textContent=t;b.style.display="block";clearTimeout(say.t);say.t=setTimeout(()=>b.style.display="none",ms)}
+
+/* ---------------------------------------------------------------- results */
+const itemsOf=r=>Object.values(r.items);
+function stateOf(id){const it=results.items[id];return it?it.kind:"todo"}
+function counts(fl){const c={todo:0,fitted:0,not_fitted:0};for(const d of fl.devices)c[stateOf(d.id)]++;return c}
+async function save(){results.updated=new Date().toISOString();await put("results",job.job,results)}
+function record(dev,fl,kind,extra){const prev=results.items[dev.id]||{};
+  results.items[dev.id]={id:dev.id,ref:dev.ref,type:dev.type_name,floor:fl.name,kind,at:new Date().toISOString(),
+    engineer:engineer(),photo:extra.photo??prev.photo??"",note:extra.note??prev.note??"",reason:extra.reason||"",
+    moved:(extra.moved??(kind==="fitted"?prev.moved:null))||null};return save()}
+
+/* ---------------------------------------------------------------- screens */
+async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");
+  $("#title").textContent=PRODUCT+" Site";const jobs=await all("jobs");const m=$("#main");
+  let h=`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
+    <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
+  for(const j of jobs){const r=await get("results",j.job)||{items:{}};const done=Object.keys(r.items).length;
+    h+=`<div class="card"><div class="row"><div class="grow"><div class="big">${esc(j.project)}</div>
+      <div class="muted">${[j.site,"design revision "+j.revision,done+" of "+j.devices+" done"].filter(Boolean).map(esc).join(" · ")}</div></div>
+      <button class="plain" data-open="${esc(j.job)}">Open</button></div>
+      ${bar(j.devices,itemsOf(r).filter(i=>i.kind==="fitted").length,itemsOf(r).filter(i=>i.kind==="not_fitted").length)}
+      <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
+  h+=`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
+    <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. Your ticks stay on this phone until you press <b>Send results</b>.</p>
+    ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
+  m.innerHTML=h;
+  $("#eng").onchange=e=>setEngineer(e.target.value.trim());
+  $("#packIn").onchange=e=>e.target.files[0]&&loadPack(e.target.files[0]);
+  m.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openJob(b.dataset.open));
+  m.querySelectorAll("[data-remove]").forEach(b=>b.onclick=async()=>{const r=await get("results",b.dataset.remove);
+    if(r&&Object.keys(r.items).length&&!r.sent&&!confirm("Ticks on this job have not been sent. Remove them from this phone anyway?"))return;
+    await del("jobs",b.dataset.remove);await del("results",b.dataset.remove);home()});
+}
+function bar(n,f,x){return `<div class="bar" aria-hidden="true"><i style="width:${100*f/n}%;background:var(--go)"></i><i style="width:${100*x/n}%;background:var(--stop)"></i></div>`}
+async function loadPack(file){try{const p=JSON.parse(await file.text());
+    if(p.format!=="mdg-site-pack")throw new Error("This is not a job file from "+PRODUCT);
+    if(p.version>1)throw new Error("This job comes from a newer "+PRODUCT+": update this page");
+    await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,{format:"mdg-site-results",items:{}});
+    say(`${p.project}: ${p.devices} devices on ${p.floors.length} floor plans`);openJob(p.job)}
+  catch(e){alert("That file could not be opened. "+e.message)}}
+async function openJob(id){job=await get("jobs",id);results=await get("results",id)||{format:"mdg-site-results",items:{}};
+  if(!engineer()){const n=prompt("Your name (kept with every tick you send):","");if(n)setEngineer(n.trim())}
+  floors()}
+function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#send").classList.remove("hide");$("#title").textContent=job.project;
+  let h=`<div class="muted" style="margin-bottom:10px">${[job.site,"design revision "+job.revision].filter(Boolean).map(esc).join(" · ")}</div><div class="list">`;
+  job.floors.forEach((f,i)=>{const c=counts(f);h+=`<button class="floor" data-f="${i}"><div class="row"><div class="grow"><div class="big">${esc(f.name)}</div>
+    <div class="muted">${c.fitted} fitted · ${c.not_fitted} not fitted · ${c.todo} to do</div></div><span aria-hidden="true">›</span></div>${bar(f.devices.length,c.fitted,c.not_fitted)}</button>`});
+  const added=itemsOf(results).filter(i=>i.kind==="added").length;
+  h+=`</div>${added?`<p class="muted">${added} device(s) added that were not on the design: the office decides on them.</p>`:""}`;
+  $("#main").innerHTML=h;$("#main").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>floor(+b.dataset.f))}
+
+/* ---------------------------------------------------------------- the plan */
+function showPlan(on){$("#plan").classList.toggle("hide",!on);$("#tools").classList.toggle("hide",!on);$("#legend").classList.toggle("hide",!on);$("#main").classList.toggle("hide",on)}
+function floor(i){floorIdx=i;const f=job.floors[i];$("#title").textContent=f.name;showPlan(true);mode=null;
+  const img=$("#img");img.onload=()=>{const W=img.naturalWidth,H=img.naturalHeight,pl=$("#plan");
+    $("#pins").setAttribute("width",W);$("#pins").setAttribute("height",H);
+    const s=Math.min(pl.clientWidth/W,pl.clientHeight/H);view={s,x:(pl.clientWidth-W*s)/2,y:(pl.clientHeight-H*s)/2};apply();draw()};
+  img.src=f.image}
+function apply(){$("#stage").style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s})`;draw()}
+function draw(){if(floorIdx<0)return;const f=job.floors[floorIdx],r=Math.max(7,13/view.s),sw=Math.max(1,2/view.s),fs=Math.max(8,12/view.s);let s="";
+  for(const d of f.devices){const st=stateOf(d.id),it=results.items[d.id];const c={todo:"#475467",fitted:"#1B7F3B",not_fitted:"#B42318"}[st];
+    if(it&&it.moved){s+=`<line x1="${d.x}" y1="${d.y}" x2="${it.moved.x}" y2="${it.moved.y}" stroke="#B54708" stroke-width="${sw}" stroke-dasharray="${4*sw}"/>
+      <rect x="${it.moved.x-r*.8}" y="${it.moved.y-r*.8}" width="${r*1.6}" height="${r*1.6}" transform="rotate(45 ${it.moved.x} ${it.moved.y})" fill="#B54708"/>`}
+    s+=`<g data-id="${d.id}"><circle cx="${d.x}" cy="${d.y}" r="${r}" fill="${st==="todo"?"#fff":c}" stroke="${c}" stroke-width="${sw*1.6}"/>
+      <text x="${d.x}" y="${d.y+fs*.36}" font-size="${fs}" text-anchor="middle" fill="${st==="todo"?c:"#fff"}" font-weight="700">${st==="fitted"?"✓":st==="not_fitted"?"✕":""}</text>
+      ${view.s>0.45?`<text x="${d.x+r+2}" y="${d.y-r}" font-size="${fs}" fill="#1F2A37" stroke="#fff" stroke-width="${sw*2}" paint-order="stroke">${esc(d.ref)}</text>`:""}</g>`}
+  for(const it of itemsOf(results).filter(i=>i.kind==="added"&&i.floor===f.name))
+    s+=`<g data-added="${esc(it.id)}"><rect x="${it.x-r}" y="${it.y-r}" width="${2*r}" height="${2*r}" fill="#1F5FBF"/><text x="${it.x}" y="${it.y+fs*.36}" font-size="${fs}" text-anchor="middle" fill="#fff" font-weight="700">+</text></g>`;
+  $("#pins").innerHTML=s}
+
+/* pan and pinch on the plan; a tap opens the device under the finger */
+(function(){const pl=$("#plan");let pts=new Map(),start=null,moved=false;
+  pl.addEventListener("pointerdown",e=>{pl.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false;start={view:{...view},pts:new Map(pts)}});
+  pl.addEventListener("pointermove",e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const a=[...pts.values()],b=[...start.pts.values()];
+    if(a.length===1&&b.length===1){const dx=a[0].x-b[0].x,dy=a[0].y-b[0].y;if(Math.hypot(dx,dy)>8)moved=true;if(moved){view.x=start.view.x+dx;view.y=start.view.y+dy;apply()}}
+    else if(a.length>=2&&b.length>=2){moved=true;const d0=Math.hypot(b[0].x-b[1].x,b[0].y-b[1].y),d1=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      const cx=(b[0].x+b[1].x)/2,cy=(b[0].y+b[1].y)/2,ncx=(a[0].x+a[1].x)/2,ncy=(a[0].y+a[1].y)/2,r=pl.getBoundingClientRect();
+      const s=Math.min(8,Math.max(.05,start.view.s*d1/d0));const wx=(cx-r.left-start.view.x)/start.view.s,wy=(cy-r.top-start.view.y)/start.view.s;
+      view={s,x:ncx-r.left-wx*s,y:ncy-r.top-wy*s};apply()}});
+  const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);if(!moved&&pts.size===0)tap(e);start={view:{...view},pts:new Map(pts)}};
+  pl.addEventListener("pointerup",up);pl.addEventListener("pointercancel",e=>pts.delete(e.pointerId));
+  pl.addEventListener("wheel",e=>{e.preventDefault();zoomAt(e.deltaY<0?1.2:1/1.2,e.clientX,e.clientY)},{passive:false})})();
+function zoomAt(k,cx,cy){const r=$("#plan").getBoundingClientRect();cx??=r.left+r.width/2;cy??=r.top+r.height/2;
+  const wx=(cx-r.left-view.x)/view.s,wy=(cy-r.top-view.y)/view.s;view.s=Math.min(8,Math.max(.05,view.s*k));view.x=cx-r.left-wx*view.s;view.y=cy-r.top-wy*view.s;apply()}
+function toPlan(e){const r=$("#plan").getBoundingClientRect();return{x:(e.clientX-r.left-view.x)/view.s,y:(e.clientY-r.top-view.y)/view.s}}
+function tap(e){const p=toPlan(e),f=job.floors[floorIdx];
+  if(mode==="move"){const it=results.items[pending.id];it.moved={x:Math.round(p.x),y:Math.round(p.y)};mode=null;save().then(()=>{draw();say(`${pending.ref}: new place marked (the office decides)`)});return}
+  if(mode==="add"){mode=null;addSheet(p);return}
+  const tol=Math.max(22/view.s,10);let best=null,bd=1e9;
+  for(const d of f.devices){const it=results.items[d.id];for(const q of [d,it&&it.moved].filter(Boolean)){const dd=Math.hypot(q.x-p.x,q.y-p.y);if(dd<bd){bd=dd;best=d}}}
+  if(best&&bd<=tol)deviceSheet(best)}
+
+/* ---------------------------------------------------------------- the device sheet */
+/* a tap is followed by a click at the same place: it must not land on the backdrop the tap has just opened */
+let sheetOpenedAt=0;
+function openSheet(h){$("#sheet").innerHTML=h;$("#sheet").classList.add("open");$("#scrim").classList.add("open");sheetOpenedAt=Date.now()}
+function closeSheet(){$("#sheet").classList.remove("open");$("#scrim").classList.remove("open")}
+$("#scrim").onclick=()=>{if(Date.now()-sheetOpenedAt>500)closeSheet()};
+function deviceSheet(d){const f=job.floors[floorIdx],it=results.items[d.id],st=stateOf(d.id);
+  openSheet(`<div class="row"><div class="grow"><div class="big">${esc(d.ref)} · ${esc(d.type_name)}</div><div class="muted">${esc(d.room||"")}</div></div>
+    <span class="state s-${st}">${{todo:"To do",fitted:"Fitted",not_fitted:"Not fitted"}[st]}</span></div>
+    ${it&&it.photo?`<img class="photo" src="${it.photo}" alt="Photo of ${esc(d.ref)}">`:""}
+    ${it&&it.reason?`<p>Reason: ${esc(it.reason)}</p>`:""}
+    ${it?`<p class="muted">${esc(it.engineer)} · ${new Date(it.at).toLocaleString()}</p>`:""}
+    <p><button class="primary go" id="fit">${st==="fitted"?"Retake the photo":"Fitted: take a photo"}</button></p>
+    <p><button class="primary stop" id="nofit">Not fitted…</button></p>
+    ${st==="fitted"?`<p><button class="primary move" id="mv">Fitted somewhere else: mark the place</button></p>`:""}
+    <textarea id="note" placeholder="Note (optional)">${esc(it?it.note:"")}</textarea>
+    <div class="row" style="margin-top:10px">${it?`<button class="plain" id="clear">Undo</button>`:""}<span class="grow"></span><button class="plain" id="close">Done</button></div>`);
+  const note=()=>$("#note").value.trim();
+  $("#fit").onclick=()=>takePhoto(async ph=>{await record(d,f,"fitted",{photo:ph,note:note()});closeSheet();draw();say(`${d.ref} fitted`)});
+  $("#nofit").onclick=()=>reasonSheet(d,f,note());
+  if($("#mv"))$("#mv").onclick=()=>{pending=d;mode="move";closeSheet();say("Tap where it was fitted",4000)};
+  if($("#clear"))$("#clear").onclick=async()=>{delete results.items[d.id];await save();closeSheet();draw()};
+  $("#close").onclick=async()=>{if(it&&note()!==it.note){it.note=note();await save()}closeSheet()}}
+function reasonSheet(d,f,note){let pick="";openSheet(`<div class="big">${esc(d.ref)}: why not fitted?</div><div class="chips">${REASONS.map(r=>`<button class="chip" data-r="${r}">${r}</button>`).join("")}</div>
+    <textarea id="why" placeholder="More detail (needed for Other)">${esc(note)}</textarea><p><button class="primary stop" id="ok">Save</button></p>`);
+  $("#sheet").querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{pick=b.dataset.r;$("#sheet").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))});
+  $("#ok").onclick=async()=>{const more=$("#why").value.trim();if(!pick||(pick==="Other"&&!more)){say("Choose a reason"+(pick==="Other"?" and say what":""));return}
+    await record(d,f,"not_fitted",{reason:pick+(more&&pick!=="Other"?`: ${more}`:pick==="Other"?`: ${more}`:""),note:more});closeSheet();draw();say(`${d.ref} not fitted`)}}
+function addSheet(p){const f=job.floors[floorIdx],types=[...new Set(job.floors.flatMap(x=>x.devices.map(d=>d.type_name)))];let pick=types[0]||"Device";
+  openSheet(`<div class="big">A device not on the design</div><div class="muted">It is sent to the office to decide; the design does not change.</div>
+    <div class="chips">${types.map((t,i)=>`<button class="chip${i?"":" on"}" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+    <textarea id="why" placeholder="Why was it added? (needed)"></textarea><p><button class="primary" id="ok">Take a photo and add it</button></p>`);
+  $("#sheet").querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{pick=b.dataset.t;$("#sheet").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))});
+  $("#ok").onclick=()=>{const why=$("#why").value.trim();if(!why){say("Say why it was added");return}
+    takePhoto(async ph=>{const id="added-"+Date.now();results.items[id]={id,ref:"",type:pick,floor:f.name,kind:"added",at:new Date().toISOString(),engineer:engineer(),
+      photo:ph,note:why,x:Math.round(p.x),y:Math.round(p.y)};await save();closeSheet();draw();say("Added: the office will decide")})}}
+
+/* photos are made small on the phone (about 300 KB) before they are kept */
+function takePhoto(done){const inp=$("#photoIn");inp.value="";inp.onchange=()=>{const file=inp.files[0];if(!file)return;const url=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const k=Math.min(1,1280/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);done(c.toDataURL("image/jpeg",.72))};
+  im.onerror=()=>{URL.revokeObjectURL(url);say("That photo could not be read")};im.src=url};inp.click()}
+
+/* ---------------------------------------------------------------- sending results */
+async function send(){const items=itemsOf(results);if(!items.length){say("Nothing ticked yet");return}
+  const out={format:"mdg-site-results",version:1,job:job.job,project_id:job.project_id,project:job.project,revision:job.revision,
+    engineer:engineer(),sent_at:new Date().toISOString(),items};
+  const name=`${job.project.replace(/[^\w\- ]+/g,"").slice(0,40)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
+  const file=new File([JSON.stringify(out)],name,{type:"application/json"});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site results: ${job.project}`});results.sent=out.sent_at;await save();say("Sent");return}}catch(e){if(e.name==="AbortError")return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  results.sent=out.sent_at;await save();say("Saved to Downloads: send that file to the office",5000)}
+
+$("#back").onclick=()=>floorIdx>=0?floors():home();
+$("#send").onclick=send;
+$("#zin").onclick=()=>zoomAt(1.4);$("#zout").onclick=()=>zoomAt(1/1.4);
+$("#add").onclick=()=>{mode="add";say("Tap where the extra device is",4000)};
+$("#next").onclick=()=>{const f=job.floors[floorIdx],d=f.devices.find(x=>stateOf(x.id)==="todo");if(!d){say("Every device on this floor is done");return}
+  const pl=$("#plan");view.s=Math.max(view.s,1.2);view.x=pl.clientWidth/2-d.x*view.s;view.y=pl.clientHeight/2-d.y*view.s;apply();deviceSheet(d)};
+window.addEventListener("resize",()=>floorIdx>=0&&draw());
+if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+openDb().then(home);
+</script>
+</body>
+</html>

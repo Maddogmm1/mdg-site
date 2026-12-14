@@ -1,6 +1,6 @@
 // MDG Site: works with no signal once opened (basements, plant rooms). With signal the latest page is used and
 // kept; without, the kept copy. Jobs and ticks live in the phone's own storage, never on a server.
-const CACHE = "mdg-site-v2";
+const CACHE = "mdg-site-v3";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

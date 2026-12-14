@@ -96,7 +96,9 @@ function say(t,ms=2600){const b=$("#banner");b.textContent=t;b.style.display="bl
 
 /* ---------------------------------------------------------------- results */
 const itemsOf=r=>Object.values(r.items);
-function stateOf(id){const it=results.items[id];return it?it.kind:"todo"}
+let office={};   /* what earlier results sent to the office said, carried in the job file */
+function officeOf(j){const o={};for(const f of j.floors)for(const d of f.devices)if(d.done)o[d.id]=d.done;return o}
+function stateOf(id){const it=results.items[id]||office[id];return it?it.kind:"todo"}
 function counts(fl){const c={todo:0,fitted:0,not_fitted:0};for(const d of fl.devices)c[stateOf(d.id)]++;return c}
 async function save(){results.updated=new Date().toISOString();await put("results",job.job,results)}
 function record(dev,fl,kind,extra){const prev=results.items[dev.id]||{};
@@ -109,11 +111,12 @@ async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.
   $("#title").textContent="Site";const jobs=await all("jobs");const m=$("#main");
   let h=`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
     <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
-  for(const j of jobs){const r=await get("results",j.job)||{items:{}};const done=Object.keys(r.items).length;
+  for(const j of jobs){const r=await get("results",j.job)||{items:{}};const st={...officeOf(j)};for(const i of itemsOf(r))if(i.kind!=="added")st[i.id]=i;
+    const ds=Object.values(st),done=ds.length,nf=ds.filter(i=>i.kind==="fitted").length,nx=ds.filter(i=>i.kind==="not_fitted").length;
     h+=`<div class="card"><div class="row"><div class="grow"><div class="big">${esc(j.project)}</div>
       <div class="muted">${[j.site,"design revision "+j.revision,done+" of "+j.devices+" done"].filter(Boolean).map(esc).join(" · ")}</div></div>
       <button class="plain" data-open="${esc(j.job)}">Open</button></div>
-      ${bar(j.devices,itemsOf(r).filter(i=>i.kind==="fitted").length,itemsOf(r).filter(i=>i.kind==="not_fitted").length)}
+      ${bar(j.devices,nf,nx)}
       <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
   h+=`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
     <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
@@ -133,7 +136,7 @@ async function loadPack(file){try{const p=JSON.parse(await file.text());
     await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,{format:"mdg-site-results",items:{}});
     say(`${p.project}: ${p.devices} devices on ${p.floors.length} floor plans`);openJob(p.job)}
   catch(e){alert("That file could not be opened. "+e.message)}}
-async function openJob(id){job=await get("jobs",id);results=await get("results",id)||{format:"mdg-site-results",items:{}};
+async function openJob(id){job=await get("jobs",id);office=officeOf(job);results=await get("results",id)||{format:"mdg-site-results",items:{}};
   if(!engineer()){const n=prompt("Your name (kept with every tick you send):","");if(n)setEngineer(n.trim())}
   floors()}
 function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");$("#title").textContent=job.project;
@@ -191,17 +194,17 @@ let sheetOpenedAt=0;
 function openSheet(h){$("#sheet").innerHTML=h;$("#sheet").classList.add("open");$("#scrim").classList.add("open");sheetOpenedAt=Date.now()}
 function closeSheet(){$("#sheet").classList.remove("open");$("#scrim").classList.remove("open")}
 $("#scrim").onclick=()=>{if(Date.now()-sheetOpenedAt>500)closeSheet()};
-function deviceSheet(d){const f=job.floors[floorIdx],it=results.items[d.id],st=stateOf(d.id);
+function deviceSheet(d){const f=job.floors[floorIdx],mine=results.items[d.id],it=mine||office[d.id],st=stateOf(d.id);
   openSheet(`<div class="row"><div class="grow"><div class="big">${esc(d.ref)} · ${esc(d.type_name)}</div><div class="muted">${esc(d.room||"")}</div></div>
     <span class="state s-${st}">${{todo:"To do",fitted:"Fitted",not_fitted:"Not fitted"}[st]}</span></div>
     ${it&&it.photo?`<img class="photo" src="${it.photo}" alt="Photo of ${esc(d.ref)}">`:""}
     ${it&&it.reason?`<p>Reason: ${esc(it.reason)}</p>`:""}
-    ${it?`<p class="muted">${esc(it.engineer)} · ${new Date(it.at).toLocaleString()}</p>`:""}
-    <p><button class="primary go" id="fit">${st==="fitted"?"Retake the photo":"Fitted: take a photo"}</button></p>
+    ${it?`<p class="muted">${esc(it.engineer||"")} · ${new Date(it.at).toLocaleString()}${mine?"":" · already with the office"}</p>`:""}
+    <p><button class="primary go" id="fit">${mine&&st==="fitted"?"Retake the photo":"Fitted: take a photo"}</button></p>
     <p><button class="primary stop" id="nofit">Not fitted…</button></p>
-    ${st==="fitted"?`<p><button class="primary move" id="mv">Fitted somewhere else: mark the place</button></p>`:""}
-    <textarea id="note" placeholder="Note (optional)">${esc(it?it.note:"")}</textarea>
-    <div class="row" style="margin-top:10px">${it?`<button class="plain" id="clear">Undo</button>`:""}<span class="grow"></span><button class="plain" id="close">Done</button></div>`);
+    ${mine&&st==="fitted"?`<p><button class="primary move" id="mv">Fitted somewhere else: mark the place</button></p>`:""}
+    <textarea id="note" placeholder="Note (optional)">${esc(mine?mine.note:"")}</textarea>
+    <div class="row" style="margin-top:10px">${mine?`<button class="plain" id="clear">Undo</button>`:""}<span class="grow"></span><button class="plain" id="close">Done</button></div>`);
   const note=()=>$("#note").value.trim();
   $("#fit").onclick=()=>takePhoto(async ph=>{await record(d,f,"fitted",{photo:ph,note:note()});closeSheet();draw();say(`${d.ref} fitted`)});
   $("#nofit").onclick=()=>reasonSheet(d,f,note());

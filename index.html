@@ -3,15 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1F2A37">
+<meta name="theme-color" content="#0B0F17">
 <meta name="product" content="MDG">
 <link rel="manifest" href="manifest.webmanifest">
 <title>MDG Site</title>
+<style id="brand">
+/* the product's look (filled in from the brand when the office saves the page); MDG by default */
+:root{--block-a:#0B0F17;--block-b:#2A1630;--grad:linear-gradient(90deg,#E11D48 0%,#9333EA 60%,#1D6BFF 100%);
+--slash-a:linear-gradient(180deg,#FF2D55,#C026D3);--slash-b:linear-gradient(180deg,#A855F7,#1D6BFF);--accent:#A21CAF;--tint:#F5EDFF}
+</style>
 <style>
-:root{--ink:#1F2A37;--muted:#5B6675;--line:#D5DAE1;--bg:#F4F6F8;--card:#fff;--go:#1B7F3B;--stop:#B42318;--move:#B54708;--todo:#475467;--accent:#1F5FBF}
+:root{--ink:#1F2A37;--muted:#5B6675;--line:#D5DAE1;--bg:#F4F6F8;--card:#fff;--go:#1B7F3B;--stop:#B42318;--move:#B54708;--todo:#475467}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;min-height:54px}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(120deg,var(--block-a),var(--block-b));color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;min-height:54px}
+.mark{display:inline-flex;align-items:center;gap:2px;font-weight:900;font-style:italic;letter-spacing:-.5px;font-size:20px;margin-right:6px}
+.mark i{display:inline-block;width:5px;height:18px;transform:skewX(-20deg);border-radius:1px;margin-left:2px}
+.mark i:first-of-type{background:var(--slash-a);margin-left:4px}.mark i:last-of-type{background:var(--slash-b)}
 header h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header button{background:transparent;color:#fff;border:1px solid #ffffff55;border-radius:8px;padding:7px 11px;font-size:15px}
 main{padding:14px;max-width:760px;margin:0 auto}
@@ -20,14 +28,14 @@ main{padding:14px;max-width:760px;margin:0 auto}
 .grow{flex:1;min-width:0}
 .muted{color:var(--muted);font-size:14px}
 .big{font-size:18px;font-weight:600}
-button.primary,label.primary{display:block;width:100%;text-align:center;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:14px;font-size:17px;font-weight:600}
+button.primary,label.primary{display:block;width:100%;text-align:center;background:var(--grad);color:#fff;border:0;border-radius:10px;padding:14px;font-size:17px;font-weight:600}
 button.go{background:var(--go)}button.stop{background:var(--stop)}button.move{background:var(--move)}
 button.plain{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:16px}
 .bar{height:8px;border-radius:4px;background:#E4E7EC;overflow:hidden;display:flex;margin-top:8px}
 .bar i{display:block;height:100%}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:9px 14px;font-size:15px}
-.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 input[type=text],textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
 textarea{min-height:70px}
 .list button.floor{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;font:inherit}
@@ -42,15 +50,15 @@ textarea{min-height:70px}
 .sheet.open{transform:none}
 .scrim{position:fixed;inset:0;background:#0006;z-index:9;display:none}.scrim.open{display:block}
 .state{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;font-weight:600;color:#fff}
-.s-todo{background:var(--todo)}.s-fitted{background:var(--go)}.s-not_fitted{background:var(--stop)}.s-added{background:var(--accent)}
+.s-todo{background:var(--todo)}.s-fitted{background:var(--go)}.s-not_fitted{background:var(--stop)}.s-added{background:#1F5FBF}
 .photo{max-width:100%;border-radius:10px;margin-top:8px}
-.banner{position:fixed;left:12px;right:12px;top:64px;z-index:8;background:var(--ink);color:#fff;border-radius:10px;padding:12px 14px;display:none}
+.banner{position:fixed;left:12px;right:12px;top:64px;z-index:8;background:var(--block-a);color:#fff;border-radius:10px;padding:12px 14px;display:none}
 .notice{background:#FFF6E5;border:1px solid #F5C26B;border-radius:10px;padding:10px 12px;font-size:14px}
 .hide{display:none!important}
 </style>
 </head>
 <body>
-<header><button id="back" class="hide" aria-label="Back">‹ Back</button><h1 id="title">Site</h1><button id="send" class="hide">Send results</button></header>
+<header><button id="back" class="hide" aria-label="Back">‹ Back</button><span class="mark" id="mark" aria-hidden="true"><span id="markName">MDG</span><i></i><i></i></span><h1 id="title">Site</h1><button id="send" class="hide">Send results</button></header>
 <main id="main"></main>
 <div id="plan" class="hide"><div id="stage"><img id="img" alt="Floor plan"><svg id="pins"></svg></div></div>
 <div id="tools" class="tools hide"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="next" aria-label="Next device to do" title="Next to do">→</button><button id="add" aria-label="Add a device not on the design" title="Add a device">＋●</button></div>
@@ -65,6 +73,7 @@ textarea{min-height:70px}
    (IndexedDB) until it is sent back as a .mdgresults file. It records what the engineer says was done: it
    approves and certifies nothing. */
 const PRODUCT=(document.querySelector("meta[name=product]")||{}).content||"MDG";document.title=PRODUCT+" Site";
+document.getElementById("markName").textContent=PRODUCT;
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const REASONS=["Ceiling not ready","No access","Client asked to leave out","Wrong part on site","Other"];
 let db=null, memory={jobs:{},results:{}}, job=null, results=null, floorIdx=-1, view={s:1,x:0,y:0}, mode=null, pending=null;
@@ -96,8 +105,8 @@ function record(dev,fl,kind,extra){const prev=results.items[dev.id]||{};
     moved:(extra.moved??(kind==="fitted"?prev.moved:null))||null};return save()}
 
 /* ---------------------------------------------------------------- screens */
-async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");
-  $("#title").textContent=PRODUCT+" Site";const jobs=await all("jobs");const m=$("#main");
+async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
+  $("#title").textContent="Site";const jobs=await all("jobs");const m=$("#main");
   let h=`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
     <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
   for(const j of jobs){const r=await get("results",j.job)||{items:{}};const done=Object.keys(r.items).length;
@@ -127,7 +136,7 @@ async function loadPack(file){try{const p=JSON.parse(await file.text());
 async function openJob(id){job=await get("jobs",id);results=await get("results",id)||{format:"mdg-site-results",items:{}};
   if(!engineer()){const n=prompt("Your name (kept with every tick you send):","");if(n)setEngineer(n.trim())}
   floors()}
-function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#send").classList.remove("hide");$("#title").textContent=job.project;
+function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");$("#title").textContent=job.project;
   let h=`<div class="muted" style="margin-bottom:10px">${[job.site,"design revision "+job.revision].filter(Boolean).map(esc).join(" · ")}</div><div class="list">`;
   job.floors.forEach((f,i)=>{const c=counts(f);h+=`<button class="floor" data-f="${i}"><div class="row"><div class="grow"><div class="big">${esc(f.name)}</div>
     <div class="muted">${c.fitted} fitted · ${c.not_fitted} not fitted · ${c.todo} to do</div></div><span aria-hidden="true">›</span></div>${bar(f.devices.length,c.fitted,c.not_fitted)}</button>`});

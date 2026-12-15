@@ -39,6 +39,7 @@ button.plain{background:#fff;color:var(--ink);border:1px solid var(--line);borde
 input[type=text],textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}
 textarea{min-height:70px}
 .list button.floor{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;font:inherit}
+button.jobnotes{width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;font:inherit}
 #plan{position:fixed;inset:54px 0 0 0;overflow:hidden;background:#fff;touch-action:none}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
 #stage img{display:block;user-select:none;-webkit-user-drag:none}
@@ -145,7 +146,29 @@ function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide"
     <div class="muted">${c.fitted} fitted · ${c.not_fitted} not fitted · ${c.todo} to do</div></div><span aria-hidden="true">›</span></div>${bar(f.devices.length,c.fitted,c.not_fitted)}</button>`});
   const added=itemsOf(results).filter(i=>i.kind==="added").length;
   h+=`</div>${added?`<p class="muted">${added} device(s) added that were not on the design: the office decides on them.</p>`:""}`;
-  $("#main").innerHTML=h;$("#main").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>floor(+b.dataset.f))}
+  if(job.notes_enabled){const n=(job.messages||[]).length+(results.messages||[]).length;
+    h=`<button class="jobnotes" id="notesBtn"><div class="row"><div class="grow"><div class="big">Job notes</div><div class="muted">${n?`${n} note${n===1?"":"s"}`:"None yet"} · from the office and from site</div></div><span aria-hidden="true">›</span></div></button>`+h}
+  $("#main").innerHTML=h;$("#main").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>floor(+b.dataset.f));
+  if($("#notesBtn"))$("#notesBtn").onclick=notesSheet}
+
+/* ---------------------------------------------------------------- job notes (Enterprise) */
+/* The office's notes come in the job file; notes written here go back with the results. Nothing is edited
+   or deleted once sent: a correction is a new note. */
+function notesSheet(){const mine=(results.messages||[]).map(m=>({...m,mine:true})),all=[...(job.messages||[]),...mine].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  let photo="";
+  openSheet(`<div class="big">Job notes</div><div class="muted">Your notes go to the office when you press Send results.</div>
+    <textarea id="msg" placeholder="Write a note for the office"></textarea>
+    <input id="msgDev" placeholder="About a device (optional), e.g. SD-014" style="width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:8px">
+    <div class="row" style="margin-top:10px"><button class="plain" id="msgPhoto">Add a photo</button><span class="grow"></span><button class="plain" id="msgAdd">Add the note</button></div>
+    <div id="msgList" style="margin-top:12px">${all.length?all.map(m=>`<div style="border-top:1px solid var(--line);padding:10px 0">
+      <div class="muted">${esc(new Date(m.at).toLocaleString())} · ${esc(m.by||"")} ${m.mine?(m.sent?"(sent)":"(not sent yet)"):m.source==="site"?"(site)":"(office)"}${m.device?" · "+esc(m.device):""}</div>
+      <div>${esc(m.text)}</div>${m.photo?`<img class="photo" src="${m.photo}" alt="Photo with the note">`:""}</div>`).join(""):`<p class="muted">No notes yet.</p>`}</div>
+    <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="close">Done</button></div>`);
+  $("#msgPhoto").onclick=()=>takePhoto(ph=>{photo=ph;$("#msgPhoto").textContent="Photo added ✓"});
+  $("#msgAdd").onclick=async()=>{const text=$("#msg").value.trim();if(!text&&!photo){say("Write the note first");return}
+    results.messages=results.messages||[];results.messages.push({id:"m"+Date.now(),at:new Date().toISOString(),by:engineer(),text,device:$("#msgDev").value.trim().toUpperCase(),photo});
+    await save();say("Note kept: it goes with your results");notesSheet();floors()};
+  $("#close").onclick=closeSheet}
 
 /* ---------------------------------------------------------------- the plan */
 function showPlan(on){$("#plan").classList.toggle("hide",!on);$("#tools").classList.toggle("hide",!on);$("#legend").classList.toggle("hide",!on);$("#main").classList.toggle("hide",on)}
@@ -232,14 +255,15 @@ function takePhoto(done){const inp=$("#photoIn");inp.value="";inp.onchange=()=>{
   im.onerror=()=>{URL.revokeObjectURL(url);say("That photo could not be read")};im.src=url};inp.click()}
 
 /* ---------------------------------------------------------------- sending results */
-async function send(){const items=itemsOf(results);if(!items.length){say("Nothing ticked yet");return}
+async function send(){const items=itemsOf(results),messages=results.messages||[];if(!items.length&&!messages.length){say("Nothing ticked yet");return}
   const out={format:"mdg-site-results",version:1,job:job.job,project_id:job.project_id,project:job.project,revision:job.revision,
-    engineer:engineer(),sent_at:new Date().toISOString(),items};
+    engineer:engineer(),sent_at:new Date().toISOString(),items,...(messages.length?{messages}:{})};
   const name=`${job.project.replace(/[^\w\- ]+/g,"").slice(0,40)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
   const file=new File([JSON.stringify(out)],name,{type:"application/json"});
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site results: ${job.project}`});results.sent=out.sent_at;await save();say("Sent");return}}catch(e){if(e.name==="AbortError")return}
+  const sent=()=>{results.sent=out.sent_at;for(const m of messages)m.sent=true};
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site results: ${job.project}`});sent();await save();say("Sent");return}}catch(e){if(e.name==="AbortError")return}
   const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
-  results.sent=out.sent_at;await save();say("Saved to Downloads: send that file to the office",5000)}
+  sent();await save();say("Saved to Downloads: send that file to the office",5000)}
 
 $("#back").onclick=()=>floorIdx>=0?floors():home();
 $("#send").onclick=send;

@@ -57,7 +57,7 @@ async function api(method,path,{body,raw}={}){const a=cget("account"),h={};if(a)
 function phoneId(){let id=cget("phone");if(!id){id="p-"+crypto.randomUUID();cset("phone",id)}return id}
 async function phoneKey(){let k=await get("keys","phone");if(!k){const m=await MDGCrypto.makePhoneKey();k={privateKey:m.privateKey,publicRaw:m.publicRaw,public:m.public};await put("keys","phone",k)}return k}
 function accountCard(){const a=cget("account");
-  if(!a)return `<div class="card" id="signin"><div class="big">Sign in</div><div class="muted">With the username and password your manager gave you.</div>
+  if(!a)return `<div class="card" id="signin"><div class="big">Sign in</div><div class="muted">With the username and password your manager gave you. You only need to do this once on this phone.</div>
     <input id="login" type="text" placeholder="Username" autocomplete="username" autocapitalize="none" style="margin-top:8px">
     <input id="pw" type="password" placeholder="Password" autocomplete="current-password" style="margin-top:8px">
     <input id="code" type="text" inputmode="numeric" placeholder="Two-step code" class="hide" style="margin-top:8px">
@@ -160,6 +160,7 @@ async function home(){job=null;floorIdx=-1;closeSheet();if(typeof vplan!=="undef
   h+=CLOUD?`<label class="plain" for="packIn" style="display:block;text-align:center">Open a job from a file</label><input id="packIn" type="file" class="hide">`:`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
     <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
     ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
+  if(db&&keptSafe===false)h+=`<p class="notice" id="notKept">This phone may clear what's kept on this page if it isn't used for a while. Add it to your home screen (Share, then Add to Home Screen) so your ticks and photos are kept safely until they're sent.</p>`;
   // 21 Dec (the owner: engineers "get straight to business"): once, how to put the page on the home screen
   const standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
   let seen="1";try{seen=localStorage.getItem("mdg-site-home-hint")}catch(e){}
@@ -171,8 +172,14 @@ async function home(){job=null;floorIdx=-1;closeSheet();if(typeof vplan!=="undef
   if(CLOUD)wireAccount();
   $("#packIn").onchange=e=>e.target.files[0]&&loadPack(e.target.files[0]);
   m.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openJob(b.dataset.open));
-  m.querySelectorAll("[data-remove]").forEach(b=>b.onclick=async()=>{const r=await get("results",b.dataset.remove);
-    if(r&&Object.keys(r.items).length&&!r.sent&&!confirm("Ticks on this job have not been sent. Remove them from this phone anyway?"))return;
+  m.querySelectorAll("[data-remove]").forEach(b=>b.onclick=async()=>{const r=await get("results",b.dataset.remove),jj=jobs.find(x=>x.job===b.dataset.remove)||{};
+    /* review, 26 Dec: a file shared from this phone may never have reached the office, so it always asks first;
+       through the cloud only what has really gone counts as sent */
+    const has=r&&(Object.keys(r.items||{}).length||Object.keys(r.assets||{}).length||Object.keys(r.checks||{}).length||(r.defects||[]).length||r.handover||r.signature||r.readings||r.summary||r.finished);
+    if(has){const msg=jj.cloud?(unsent(r)?"Some of this job hasn't reached the office yet. Remove it from this phone anyway?":"Everything has reached the office. Remove the job from this phone?")
+        :r.sent?`The results were shared from this phone on ${new Date(r.sent).toLocaleString()}, but the phone can't tell whether the office got the file. Only remove it once the office says they have it. Remove now?`
+        :"These results have not been shared yet. Remove them from this phone anyway?";
+      if(!confirm(msg))return}
     const was=await get("jobs",b.dataset.remove);if(was&&was.cloud)cset("removed",[...(cget("removed")||[]),b.dataset.remove].slice(-200));
     await del("jobs",b.dataset.remove);await del("results",b.dataset.remove);await del("keys","job:"+b.dataset.remove);home()});
 }
@@ -358,4 +365,8 @@ $("#next").onclick=()=>{const f=job.floors[floorIdx],d=f.devices.find(x=>stateOf
   const pl=$("#plan");view.s=Math.max(view.s,1.2);view.x=pl.clientWidth/2-d.x*view.s;view.y=pl.clientHeight/2-d.y*view.s;apply();deviceSheet(d)};
 window.addEventListener("resize",()=>floorIdx>=0?draw():(typeof vplan!=="undefined"&&vplan&&visitDraw()));
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
-openDb().then(async()=>{await home();if(CLOUD&&cget("account"))syncJobs(true).then(()=>!job&&home())});
+/* review, 26 Dec: ask the browser to keep this page's data (iPhones can clear a site's storage after a while
+   unused otherwise); the home screen says whether it is kept safely */
+let keptSafe=null;
+async function askToKeep(){try{if(navigator.storage&&navigator.storage.persist){keptSafe=await navigator.storage.persisted()||await navigator.storage.persist()}}catch(e){keptSafe=null}}
+openDb().then(async()=>{await askToKeep();await home();if(CLOUD&&cget("account"))syncJobs(true).then(()=>!job&&home())});

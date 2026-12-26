@@ -253,7 +253,7 @@ function floor(i){floorIdx=i;const f=job.floors[i];$("#title").textContent=f.nam
     $("#pins").setAttribute("width",W);$("#pins").setAttribute("height",H);
     const s=Math.min(pl.clientWidth/W,pl.clientHeight/H);view={s,x:(pl.clientWidth-W*s)/2,y:(pl.clientHeight-H*s)/2};apply();draw()};
   img.src=f.image}
-function apply(){$("#stage").style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s})`;draw()}
+function apply(){$("#stage").style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s})`;if(window.visitDraw&&typeof vplan!=="undefined"&&vplan)return visitDraw();draw()}
 function draw(){if(floorIdx<0)return;const f=job.floors[floorIdx],r=Math.max(7,13/view.s),sw=Math.max(1,2/view.s),fs=Math.max(8,12/view.s);let s="";
   for(const d of f.devices){const st=stateOf(d.id),it=results.items[d.id];const c={todo:"#475467",fitted:"#1B7F3B",not_fitted:"#B42318"}[st];
     if(it&&it.moved){s+=`<line x1="${d.x}" y1="${d.y}" x2="${it.moved.x}" y2="${it.moved.y}" stroke="#B54708" stroke-width="${sw}" stroke-dasharray="${4*sw}"/>
@@ -280,7 +280,7 @@ function draw(){if(floorIdx<0)return;const f=job.floors[floorIdx],r=Math.max(7,1
 function zoomAt(k,cx,cy){const r=$("#plan").getBoundingClientRect();cx??=r.left+r.width/2;cy??=r.top+r.height/2;
   const wx=(cx-r.left-view.x)/view.s,wy=(cy-r.top-view.y)/view.s;view.s=Math.min(8,Math.max(.05,view.s*k));view.x=cx-r.left-wx*view.s;view.y=cy-r.top-wy*view.s;apply()}
 function toPlan(e){const r=$("#plan").getBoundingClientRect();return{x:(e.clientX-r.left-view.x)/view.s,y:(e.clientY-r.top-view.y)/view.s}}
-function tap(e){const p=toPlan(e),f=job.floors[floorIdx];
+function tap(e){if(typeof vplan!=="undefined"&&vplan)return visitTap(toPlan(e));const p=toPlan(e),f=job.floors[floorIdx];
   if(mode==="move"){const it=results.items[pending.id];it.moved={x:Math.round(p.x),y:Math.round(p.y)};mode=null;save().then(()=>{draw();say(`${pending.ref}: new place marked (the office decides)`)});return}
   if(mode==="add"){mode=null;addSheet(p);return}
   const tol=Math.max(22/view.s,10);let best=null,bd=1e9;
@@ -347,12 +347,12 @@ async function send(){
   const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
   sent();await save();say("Saved to Downloads: send that file to the office",5000)}
 
-$("#back").onclick=()=>isVisit(job)?(vsys>=0?visitPage():home()):floorIdx>=0?floors():home();
+$("#back").onclick=()=>isVisit(job)?(vplan?closePlan():vsys>=0?visitPage():home()):floorIdx>=0?floors():home();
 $("#send").onclick=send;
 $("#zin").onclick=()=>zoomAt(1.4);$("#zout").onclick=()=>zoomAt(1/1.4);
 $("#add").onclick=()=>{mode="add";say("Tap where the extra device is",4000)};
 $("#next").onclick=()=>{const f=job.floors[floorIdx],d=f.devices.find(x=>stateOf(x.id)==="todo");if(!d){say("Every device on this floor is done");return}
   const pl=$("#plan");view.s=Math.max(view.s,1.2);view.x=pl.clientWidth/2-d.x*view.s;view.y=pl.clientHeight/2-d.y*view.s;apply();deviceSheet(d)};
-window.addEventListener("resize",()=>floorIdx>=0&&draw());
+window.addEventListener("resize",()=>floorIdx>=0?draw():(typeof vplan!=="undefined"&&vplan&&visitDraw()));
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
 openDb().then(async()=>{await home();if(CLOUD&&cget("account"))syncJobs(true).then(()=>!job&&home())});

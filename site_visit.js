@@ -13,7 +13,7 @@ let vplan=null;   /* the floor plan open on screen (a system's plan from the MDG
 function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],parts:[],extra:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
 function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
 function vTotals(j,r){let n=0,d=0;for(const s of j.systems){n+=s.assets.length+s.checks.length;const c=vCounts(r,s);d+=c.a+c.c}return{n,d}}
-async function vSave(){results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon()}
+async function vSave(){if(!isVisit(job))return;results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon()}
 function when(iso){return iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}
 
 function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
@@ -27,7 +27,7 @@ async function loadVisit(p){if(p.version>1)throw new Error("This job comes from 
   await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,visitBlank());
   say(`${p.number}: ${p.site.name}`);openJob(p.job)}
 
-function visitPage(){vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");
+function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");
   $("#title").textContent=job.number+" · "+job.site.name;const r=results,s=job.site;
   const addr=[s.address,s.postcode].filter(Boolean).join(", ");
   let h=`<div class="card"><div class="big">${esc(job.kind_name)}${job.priority!=="normal"?` · <span style="color:var(--stop)">${esc(job.priority)}</span>`:""}</div>
@@ -69,7 +69,7 @@ function visitPage(){vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.re
   $("#vSign").onclick=signSheet;
   $("#vFinish").onclick=finishVisit}
 
-function systemPage(i){vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
+function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
   let h=y.detail?`<div class="muted" style="margin-bottom:10px">${esc(y.detail)}</div>`:"";
   if(y.checks.length){h+=`<div class="card"><div class="big">Checks</div>`;
     for(const c of y.checks){const v=r.checks[c.id];h+=`<div style="border-top:1px solid var(--line);padding:10px 0"><div>${esc(c.text)}</div>
@@ -146,7 +146,7 @@ function openPlan(y,k){const p=y.plans[k];vplan={sys:y,plan:p};$("#title").textC
     const s=Math.min(pl.clientWidth/W,pl.clientHeight/H);view={s,x:(pl.clientWidth-W*s)/2,y:(pl.clientHeight-H*s)/2};apply()};
   img.src=p.image}
 function closePlan(){const y=vplan.sys;vplan=null;showPlan(false);$("#legend").innerHTML='● to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b>';systemPage(job.systems.indexOf(y))}
-function visitDraw(){if(!vplan)return;const r=Math.max(7,13/view.s),sw=Math.max(1,2/view.s),fs=Math.max(8,12/view.s);let s="";
+function visitDraw(){if(!vplan||!isVisit(job))return;const r=Math.max(7,13/view.s),sw=Math.max(1,2/view.s),fs=Math.max(8,12/view.s);let s="";
   for(const d of vplan.plan.devices){const a=vplan.sys.assets.find(x=>x.id===d.asset);if(!a)continue;const v=results.assets[a.id],o=v?v.outcome:"";
     const c={ok:"#1B7F3B",fault:"#B42318",not_tested:"#475467"}[o]||"#475467";
     s+=`<g data-asset="${esc(a.id)}"><circle cx="${d.x}" cy="${d.y}" r="${r}" fill="${o?c:"#fff"}" stroke="${c}" stroke-width="${sw*1.6}"/>
@@ -182,7 +182,7 @@ function partSheet(){let pick=null;
     <div id="pList" class="chips" style="max-height:40vh;overflow:auto"></div>
     <div class="row" style="margin-top:8px"><span class="muted">How many</span><input id="pQty" type="text" inputmode="decimal" value="1" style="width:90px"></div>
     <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="pCancel">Cancel</button><button class="plain" id="pOk">Add</button></div>`);
-  const list=()=>{const q=$("#pSearch").value.trim().toLowerCase();
+  const list=()=>{if(!isVisit(job)||!$("#pSearch"))return;const q=$("#pSearch").value.trim().toLowerCase();
     const hits=job.parts.filter(x=>!q||x.name.toLowerCase().includes(q)||(x.code||"").toLowerCase().includes(q)).slice(0,40);
     $("#pList").innerHTML=hits.map(x=>`<button class="chip${pick&&pick.id===x.id?" on":""}" data-p="${esc(x.id)}">${esc(x.name)}${x.code?" · "+esc(x.code):""}</button>`).join("")||`<span class="muted">No part matches.</span>`;
     $("#pList").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{pick=job.parts.find(x=>x.id===b.dataset.p);list()})};
@@ -212,9 +212,14 @@ async function finishVisit(){const r=results,t=vTotals(job,r);
     r.finished=true;r.left=new Date().toISOString();if(!r.arrived)r.arrived=r.left;await vSave()}
   await sendVisit()}
 
+/* the phone sends its whole visit each time it changes: a photo or signature the office already has goes once */
+const sentOnce=(list,r)=>(list||[]).map(x=>x.photo&&(r.photosSent||[]).includes(x.id)?{...x,photo:""}:x);
 function visitBody(r,id,j){return {format:VISIT_RESULTS,version:1,id,job:(j||job).job,engineer:engineer(),
-    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:r.defects,parts:r.parts||[],extra:r.extra||[],readings:r.readings,summary:r.summary,
-    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature?{signature:r.signature}:{})}}
+    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:sentOnce(r.defects,r),parts:r.parts||[],extra:sentOnce(r.extra,r),readings:r.readings,summary:r.summary,
+    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature&&r.signatureSent!==r.signature.at?{signature:r.signature}:{})}}
+/* once a set has reached the office: its photos and signature needn't go again */
+function visitSent(r,body){r.photosSent=[...new Set([...(r.photosSent||[]),...[...(body.defects||[]),...(body.extra||[])].filter(x=>x.photo).map(x=>x.id)])];
+  if(body.signature)r.signatureSent=body.signature.at}
 async function sendVisit(){const r=results;
   if(job.cloud){if(job.cloud.finished){say("The office has finished this job already.",6000);return}
     if(!cget("account")){say("Sign in first (Back, then Sign in): everything is kept on this phone",6000);return}

@@ -126,6 +126,7 @@ async function sendCloud(j,r){const since=r.cloudSent||"";
   const blob=await MDGCrypto.sealBlob(MDGCrypto.RESULTS_MAGIC,key,new TextEncoder().encode(JSON.stringify(p.body)),MDGCrypto.resultsAad(j.cloud.org,j.job,p.id));
   await api("PUT","/v1/site/jobs/"+encodeURIComponent(j.job)+"/results/"+p.id,{raw:blob});
   r.cloudSent=p.upto;for(const m of r.messages||[])if(p.msgs.includes(m.id))m.sent=true;r.sent=new Date().toISOString();
+  if(p.body.format===VISIT_RESULTS)visitSent(r,p.body);
   if(p.body.handover&&r.handover&&r.handover.at===p.body.handover.at)r.handover.sent=true;delete r.pending;
   await put("results",j.job,r);return p.body.format===VISIT_RESULTS?1:p.body.items.length+(p.body.messages||[]).length+(p.body.handover?1:0)}
 let sendTimer=null, sending=false;
@@ -143,7 +144,7 @@ if(CLOUD){window.addEventListener("online",()=>syncJobs(true));
   setInterval(()=>syncJobs(true),120000)}
 
 /* ---------------------------------------------------------------- screens */
-async function home(){job=null;floorIdx=-1;showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
+async function home(){job=null;floorIdx=-1;closeSheet();if(typeof vplan!=="undefined"){vplan=null;vsys=-1}showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
   $("#title").textContent="Site";const jobs=await all("jobs");const m=$("#main");
   let h=CLOUD?accountCard():`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
     <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
@@ -290,8 +291,10 @@ function tap(e){if(typeof vplan!=="undefined"&&vplan)return visitTap(toPlan(e));
 /* ---------------------------------------------------------------- the device sheet */
 /* a tap is followed by a click at the same place: it must not land on the backdrop the tap has just opened */
 let sheetOpenedAt=0;
-function openSheet(h){$("#sheet").innerHTML=h;$("#sheet").classList.add("open");$("#scrim").classList.add("open");sheetOpenedAt=Date.now()}
-function closeSheet(){$("#sheet").classList.remove("open");$("#scrim").classList.remove("open")}
+function openSheet(h){clearTimeout(closeSheet.t);$("#sheet").innerHTML=h;$("#sheet").classList.add("open");$("#scrim").classList.add("open");sheetOpenedAt=Date.now()}
+function closeSheet(){$("#sheet").classList.remove("open");$("#scrim").classList.remove("open");
+  /* QA, 26 Dec: a closed sheet's boxes and buttons go once it has slid away, so nothing in it acts on a job left */
+  clearTimeout(closeSheet.t);closeSheet.t=setTimeout(()=>{if(!$("#sheet").classList.contains("open"))$("#sheet").innerHTML=""},300)}
 $("#scrim").onclick=()=>{if(Date.now()-sheetOpenedAt>500)closeSheet()};
 function deviceSheet(d){const f=job.floors[floorIdx],mine=results.items[d.id],it=mine||office[d.id],st=stateOf(d.id);
   openSheet(`<div class="row"><div class="grow"><div class="big">${esc(d.ref)} · ${esc(d.type_name)}</div><div class="muted">${esc(d.room||"")}</div></div>

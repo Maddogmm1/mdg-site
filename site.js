@@ -104,15 +104,17 @@ async function syncJobs(quiet){if(!CLOUD||!cget("account")||syncing||!navigator.
       const raw=await MDGCrypto.openSealed(k.privateKey,k.publicRaw,j.sealed,MDGCrypto.jobContext(j.org,j.job));
       const blob=new Uint8Array(await (await api("GET","/v1/site/jobs/"+encodeURIComponent(j.job)+"/pack")).arrayBuffer());
       const p=JSON.parse(new TextDecoder().decode(await MDGCrypto.openBlob(MDGCrypto.JOB_MAGIC,raw,blob,MDGCrypto.jobAad(j.org,j.job))));
-      if(p.format!=="mdg-site-pack"||p.job!==j.job)throw new Error("A job from the cloud isn't what it says");
+      if((p.format!=="mdg-site-pack"&&p.format!==VISIT)||p.job!==j.job)throw new Error("A job from the cloud isn't what it says");
       if(p.version>1)throw new Error("A job comes from a newer "+PRODUCT+": reload this page");
       p.cloud={org:j.org};await put("keys","job:"+j.job,await MDGCrypto.jobKey(raw));await put("jobs",p.job,p);
-      if(!await get("results",p.job))await put("results",p.job,{format:"mdg-site-results",items:{}});n++}
+      if(!await get("results",p.job))await put("results",p.job,isVisit(p)?visitBlank():{format:"mdg-site-results",items:{}});n++}
     for(const j of await all("jobs"))if(j.cloud&&!live.has(j.job)&&!j.cloud.finished){j.cloud.finished=true;await put("jobs",j.job,j)}
     cset("synced",new Date().toISOString());if(n&&!quiet)say(n===1?"A new job from the office":n+" new jobs from the office");
     await sendAll(true)}
   catch(e){if(!quiet)say(e.message,6000)}finally{syncing=false}}
 async function sendCloud(j,r){const since=r.cloudSent||"";
+  if(!r.pending&&isVisit(j)){if(!r.updated||(since&&r.updated<=since))return 0;   /* a visit goes whole, each time it changed */
+    const id=crypto.randomUUID();r.pending={id,upto:r.updated,msgs:[],body:visitBody(r,id,j)};await put("results",j.job,r)}
   if(!r.pending){const items=itemsOf(r).filter(i=>!since||i.at>since),messages=(r.messages||[]).filter(m=>!m.sent);
     const ho=r.handover&&!r.handover.sent?r.handover:null;
     if(!items.length&&!messages.length&&!ho)return 0;
@@ -125,7 +127,7 @@ async function sendCloud(j,r){const since=r.cloudSent||"";
   await api("PUT","/v1/site/jobs/"+encodeURIComponent(j.job)+"/results/"+p.id,{raw:blob});
   r.cloudSent=p.upto;for(const m of r.messages||[])if(p.msgs.includes(m.id))m.sent=true;r.sent=new Date().toISOString();
   if(p.body.handover&&r.handover&&r.handover.at===p.body.handover.at)r.handover.sent=true;delete r.pending;
-  await put("results",j.job,r);return p.body.items.length+(p.body.messages||[]).length+(p.body.handover?1:0)}
+  await put("results",j.job,r);return p.body.format===VISIT_RESULTS?1:p.body.items.length+(p.body.messages||[]).length+(p.body.handover?1:0)}
 let sendTimer=null, sending=false;
 function sendSoon(){if(!CLOUD||!cget("account"))return;clearTimeout(sendTimer);sendTimer=setTimeout(()=>sendAll(true),3000)}
 async function sendAll(quiet){if(!CLOUD||!cget("account")||!navigator.onLine||sending)return 0;sending=true;let n=0;
@@ -135,7 +137,7 @@ async function sendAll(quiet){if(!CLOUD||!cget("account")||!navigator.onLine||se
     if(n&&!quiet)say("Sent to the office")}
   catch(e){if(!quiet)say("Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",6000)}
   finally{sending=false}return n}
-function unsent(r){if(!r)return 0;const since=r.cloudSent||"";return itemsOf(r).filter(i=>!since||i.at>since).length+(r.messages||[]).filter(m=>!m.sent).length+(r.handover&&!r.handover.sent?1:0)}
+function unsent(r){if(!r)return 0;if(r.format===VISIT_RESULTS)return r.updated&&(!r.cloudSent||r.updated>r.cloudSent)?1:0;const since=r.cloudSent||"";return itemsOf(r).filter(i=>!since||i.at>since).length+(r.messages||[]).filter(m=>!m.sent).length+(r.handover&&!r.handover.sent?1:0)}
 if(CLOUD){window.addEventListener("online",()=>syncJobs(true));
   document.addEventListener("visibilitychange",()=>document.visibilityState==="visible"&&syncJobs(true));
   setInterval(()=>syncJobs(true),120000)}

@@ -12,7 +12,7 @@ let vsys=-1;   /* the system open on screen, or -1 for the visit page */
 function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
 function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
 function vTotals(j,r){let n=0,d=0;for(const s of j.systems){n+=s.assets.length+s.checks.length;const c=vCounts(r,s);d+=c.a+c.c}return{n,d}}
-async function vSave(){results.updated=new Date().toISOString();await put("results",job.job,results)}
+async function vSave(){results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon()}
 function when(iso){return iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}
 
 function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
@@ -48,7 +48,7 @@ function visitPage(){vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.re
     <textarea id="vRead" placeholder="Readings">${esc(r.readings)}</textarea><textarea id="vSum" placeholder="Note for the office" style="margin-top:8px">${esc(r.summary)}</textarea></div>
     <button class="jobnotes" id="vSign"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${r.signature?`Signed by ${esc(r.signature.client)} at ${when(r.signature.at)}`:"The customer signs to say you've been and what you found"}</div></div><span aria-hidden="true">›</span></div></button>
     <p><button class="primary go" id="vFinish">${r.finished?"Send to the office again":"Finished: send to the office"}</button></p>
-    <p class="muted">${r.sent?"Last sent "+esc(new Date(r.sent).toLocaleString()):"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
+    <p class="muted">${job.cloud?(job.cloud.finished?"Finished by the office.":unsent(r)?"Not sent yet: it goes by itself when there's signal.":r.sent?"All sent to the office.":"Goes to the office by itself as you work, whenever there's signal."):r.sent?"Last sent "+esc(new Date(r.sent).toLocaleString()):"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
   $("#main").innerHTML=h;
   $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
   $("#main").querySelectorAll("[data-sys]").forEach(b=>b.onclick=()=>systemPage(+b.dataset.sys));
@@ -127,11 +127,15 @@ async function finishVisit(){const r=results,t=vTotals(job,r);
     r.finished=true;r.left=new Date().toISOString();if(!r.arrived)r.arrived=r.left;await vSave()}
   await sendVisit()}
 
-async function sendVisit(){const r=results;
-  const out={format:VISIT_RESULTS,version:1,id:crypto.randomUUID?crypto.randomUUID():"r"+Date.now(),job:job.job,number:job.number,engineer:engineer(),
+function visitBody(r,id,j){return {format:VISIT_RESULTS,version:1,id,job:(j||job).job,engineer:engineer(),
     sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:r.defects,readings:r.readings,summary:r.summary,
-    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature?{signature:r.signature}:{})};
-  if(!out.checks.length&&!out.assets.length&&!out.defects.length&&!out.readings&&!out.summary&&!out.finished){say("Nothing to send yet");return}
+    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature?{signature:r.signature}:{})}}
+async function sendVisit(){const r=results;
+  if(job.cloud){if(job.cloud.finished){say("The office has finished this job already.",6000);return}
+    if(!cget("account")){say("Sign in first (Back, then Sign in): everything is kept on this phone",6000);return}
+    try{const n=await sendCloud(job,r);say(n?"Sent to the office":"Everything is sent already");visitPage()}
+    catch(e){say("Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",6000)}return}
+  const out=visitBody(r,crypto.randomUUID?crypto.randomUUID():"r"+Date.now());out.number=job.number;
   const name=`${job.number} ${job.site.name.replace(/[^\w\- ]+/g,"").slice(0,30)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${out.sent_at.slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
   const file=new File([JSON.stringify(out)],name,{type:"application/json"});
   const done=async()=>{r.sent=out.sent_at;await vSave();visitPage()};

@@ -1,0 +1,140 @@
+"use strict";
+/* MDG Site: service visits, call-outs and any other job sent from the office app (26 Dec). Opened from a
+   .mdgsite file whose format is "mdg-site-visit". The engineer works down one page: arrive, each system's checks
+   and devices, defects found (with a photo), readings, the customer's signature, Finished. Everything stays on the
+   phone until it is sent back as one .mdgresults file. It records what the engineer says was done; it certifies
+   nothing. Uses site.js's storage, sheets, photos and messages. */
+const VISIT="mdg-site-visit", VISIT_RESULTS="mdg-site-visit-results";
+const NOT_TESTED=["No access","Couldn't find it","Customer asked not to","Other"];
+const isVisit=j=>j&&j.format===VISIT;
+let vsys=-1;   /* the system open on screen, or -1 for the visit page */
+
+function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
+function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
+function vTotals(j,r){let n=0,d=0;for(const s of j.systems){n+=s.assets.length+s.checks.length;const c=vCounts(r,s);d+=c.a+c.c}return{n,d}}
+async function vSave(){results.updated=new Date().toISOString();await put("results",job.job,results)}
+function when(iso){return iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}
+
+function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
+  return `<div class="card"><div class="row"><div class="grow"><div class="big">${esc(j.number)} · ${esc(j.site.name)}</div>
+    <div class="muted">${[j.kind_name,j.customer,j.starts_at?new Date(j.starts_at).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"",
+      r.finished?(r.sent?"finished and sent":"finished, not sent yet"):t.n?`${t.d} of ${t.n} done`:""].filter(Boolean).map(esc).join(" · ")}</div></div>
+    <button class="plain" data-open="${esc(j.job)}">Open</button></div>${t.n?bar(t.n,t.d,0):""}
+    <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
+
+async function loadVisit(p){if(p.version>1)throw new Error("This job comes from a newer "+PRODUCT+": update this page");
+  await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,visitBlank());
+  say(`${p.number}: ${p.site.name}`);openJob(p.job)}
+
+function visitPage(){vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");
+  $("#title").textContent=job.number+" · "+job.site.name;const r=results,s=job.site;
+  const addr=[s.address,s.postcode].filter(Boolean).join(", ");
+  let h=`<div class="card"><div class="big">${esc(job.kind_name)}${job.priority!=="normal"?` · <span style="color:var(--stop)">${esc(job.priority)}</span>`:""}</div>
+    <div>${esc(job.title)}</div>${job.description?`<p>${esc(job.description).replace(/\n/g,"<br>")}</p>`:""}
+    <div class="muted" style="margin-top:6px">${esc(job.customer)}</div>
+    ${addr?`<div style="margin-top:6px"><a href="https://maps.google.com/?q=${encodeURIComponent(addr)}" target="_blank" rel="noopener">${esc(addr)}</a></div>`:""}
+    ${s.contact||s.phone?`<div>${esc(s.contact)} ${s.phone?`<a href="tel:${esc(s.phone.replace(/\s+/g,""))}">${esc(s.phone)}</a>`:""}</div>`:""}
+    ${s.access?`<p class="notice" style="margin-top:8px">Access: ${esc(s.access)}</p>`:""}
+    <p><button class="${r.arrived?"plain":"primary"}" id="vArrive" style="width:100%">${r.arrived?"On site since "+when(r.arrived):"I've arrived"}</button></p></div><div class="list">`;
+  job.systems.forEach((y,i)=>{const c=vCounts(r,y);const parts=[];if(y.checks.length)parts.push(`${c.c} of ${y.checks.length} checks`);if(y.assets.length)parts.push(`${c.a} of ${y.assets.length} devices`);
+    h+=`<button class="floor" data-sys="${i}"><div class="row"><div class="grow"><div class="big">${esc(y.name)}${y.building?" · "+esc(y.building):""}</div>
+      <div class="muted">${esc(parts.join(" · ")||y.detail||"Nothing to tick: note anything below")}</div></div><span aria-hidden="true">${c.all&&parts.length?"✓":"›"}</span></div>${parts.length?bar(y.checks.length+y.assets.length,c.a+c.c,0):""}</button>`});
+  h+=`</div>`;
+  const mine=r.defects;
+  h+=`<div class="card"><div class="big">Defects found</div>${mine.length?mine.map((d,i)=>`<div style="border-top:1px solid var(--line);padding:8px 0" class="row"><div class="grow">${esc(d.text)}<div class="muted">${esc((job.severities.find(x=>x[0]===d.severity)||["",""])[1].split(":")[0])}${d.photo?" · photo":""}</div></div><button class="plain" data-deld="${i}">Remove</button></div>`).join(""):`<div class="muted">None yet.</div>`}
+    <p><button class="primary stop" id="vDefect">Add a defect</button></p>
+    ${job.defects.length?`<div class="muted">Already known on this site: ${job.defects.map(d=>esc(d.text)).join("; ")}</div>`:""}</div>
+    <div class="card"><div class="big">Readings and notes</div><div class="muted">Battery and charger readings, earth faults, what you did, anything the office should know.</div>
+    <textarea id="vRead" placeholder="Readings">${esc(r.readings)}</textarea><textarea id="vSum" placeholder="Note for the office" style="margin-top:8px">${esc(r.summary)}</textarea></div>
+    <button class="jobnotes" id="vSign"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${r.signature?`Signed by ${esc(r.signature.client)} at ${when(r.signature.at)}`:"The customer signs to say you've been and what you found"}</div></div><span aria-hidden="true">›</span></div></button>
+    <p><button class="primary go" id="vFinish">${r.finished?"Send to the office again":"Finished: send to the office"}</button></p>
+    <p class="muted">${r.sent?"Last sent "+esc(new Date(r.sent).toLocaleString()):"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
+  $("#main").innerHTML=h;
+  $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
+  $("#main").querySelectorAll("[data-sys]").forEach(b=>b.onclick=()=>systemPage(+b.dataset.sys));
+  $("#main").querySelectorAll("[data-deld]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this defect?"))return;r.defects.splice(+b.dataset.deld,1);await vSave();visitPage()});
+  $("#vDefect").onclick=()=>defectSheet();
+  $("#vRead").onchange=async e=>{r.readings=e.target.value.trim();await vSave()};
+  $("#vSum").onchange=async e=>{r.summary=e.target.value.trim();await vSave()};
+  $("#vSign").onclick=signSheet;
+  $("#vFinish").onclick=finishVisit}
+
+function systemPage(i){vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
+  let h=y.detail?`<div class="muted" style="margin-bottom:10px">${esc(y.detail)}</div>`:"";
+  if(y.checks.length){h+=`<div class="card"><div class="big">Checks</div>`;
+    for(const c of y.checks){const v=r.checks[c.id];h+=`<div style="border-top:1px solid var(--line);padding:10px 0"><div>${esc(c.text)}</div>
+      <div class="chips">${[["done","Done"],["fault","Fault"],["na","Not applicable"]].map(([k,w])=>`<button class="chip${v&&v.outcome===k?" on"+(k==="done"?" ok":k==="fault"?" bad":""):""}" data-chk="${esc(c.id)}" data-o="${k}">${w}</button>`).join("")}</div>${v&&v.note?`<div class="muted">${esc(v.note)}</div>`:""}</div>`}
+    h+=`</div>`}
+  if(y.assets.length){h+=`<div class="card"><div class="big">Devices</div><div class="muted">Tap each one as you test it.</div>`;let fl=null;
+    for(const a of y.assets){if(a.floor!==fl){fl=a.floor;h+=`<div class="muted" style="margin-top:12px;font-weight:600">${esc(fl||"Floor not given")}</div>`}
+      const v=r.assets[a.id],st=v?v.outcome:"";
+      h+=`<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow"><b>${esc(a.ref||"—")}</b> ${esc(a.device)}<div class="muted">${esc([a.room,a.zone&&"zone "+a.zone].filter(Boolean).join(" · "))}${v&&v.note?" · "+esc(v.note):""}</div></div>
+        <button class="chip${st==="ok"?" on ok":""}" data-a="${esc(a.id)}" data-o="ok" aria-label="Tested OK">✓</button><button class="chip${st==="fault"?" on bad":""}" data-a="${esc(a.id)}" data-o="fault" aria-label="Fault">✕</button><button class="chip${st==="not_tested"?" on":""}" data-a="${esc(a.id)}" data-o="not_tested" aria-label="Not tested">–</button></div>`}
+    h+=`</div>`}
+  if(!y.checks.length&&!y.assets.length)h+=`<p class="muted">The office sent nothing to tick for this system. Add defects and notes on the visit page.</p>`;
+  h+=`<p><button class="plain" id="vBack" style="width:100%">Back to the visit</button></p>`;
+  $("#main").innerHTML=h;window.scrollTo(0,0);
+  const stamp=()=>({engineer:engineer(),at:new Date().toISOString()});
+  $("#main").querySelectorAll("[data-chk]").forEach(b=>b.onclick=async()=>{const c=y.checks.find(x=>x.id===b.dataset.chk),o=b.dataset.o;
+    if(r.checks[c.id]&&r.checks[c.id].outcome===o){delete r.checks[c.id];await vSave();return systemPage(i)}
+    let note="";if(o==="fault"){note=prompt("What's wrong? (a defect for the office: add it under Defects found too)","")||"";}
+    r.checks[c.id]={id:c.id,text:c.text,outcome:o,note,...stamp()};await vSave();systemPage(i)});
+  $("#main").querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const a=y.assets.find(x=>x.id===b.dataset.a),o=b.dataset.o;
+    if(r.assets[a.id]&&r.assets[a.id].outcome===o){delete r.assets[a.id];await vSave();return systemPage(i)}
+    if(o==="ok"){r.assets[a.id]={id:a.id,ref:a.ref,outcome:o,note:"",...stamp()};await vSave();return systemPage(i)}
+    if(o==="fault")return defectSheet({system:y,asset:a});
+    let pick="";openSheet(`<div class="big">${esc(a.ref||a.device)}: why not tested?</div><div class="chips">${NOT_TESTED.map(t=>`<button class="chip" data-r="${t}">${t}</button>`).join("")}</div>
+      <textarea id="why" placeholder="More detail (needed for Other)"></textarea><p><button class="primary" id="ok">Save</button></p>`);
+    $("#sheet").querySelectorAll("[data-r]").forEach(c=>c.onclick=()=>{pick=c.dataset.r;$("#sheet").querySelectorAll(".chip").forEach(x=>x.classList.toggle("on",x===c))});
+    $("#ok").onclick=async()=>{const more=$("#why").value.trim();if(!pick||(pick==="Other"&&!more)){say("Choose a reason"+(pick==="Other"?" and say what":""));return}
+      r.assets[a.id]={id:a.id,ref:a.ref,outcome:o,note:pick==="Other"?more:pick+(more?": "+more:""),...stamp()};await vSave();closeSheet();systemPage(i)}});
+  $("#vBack").onclick=visitPage}
+
+/* a defect found: what's wrong, how serious, which system, a photo if it helps */
+function defectSheet(pre){pre=pre||{};let sev="non_critical",sysId=pre.system?pre.system.id:(job.systems.length===1?job.systems[0].id:""),photo="";
+  openSheet(`<div class="big">${pre.asset?esc(pre.asset.ref||pre.asset.device)+": fault":"A defect found"}</div>
+    <textarea id="dText" placeholder="What's wrong, and where">${pre.asset?esc([pre.asset.device,pre.asset.room].filter(Boolean).join(", ")+": "):""}</textarea>
+    <div class="muted" style="margin-top:8px">How serious?</div><div class="chips" id="dSev">${job.severities.map(([k,w])=>`<button class="chip${k===sev?" on":""}" data-s="${k}">${esc(w.split(":")[0])}</button>`).join("")}</div>
+    ${job.systems.length>1?`<div class="muted">Which system?</div><div class="chips" id="dSys">${job.systems.map(y=>`<button class="chip${y.id===sysId?" on":""}" data-y="${esc(y.id)}">${esc(y.name)}${y.building?" · "+esc(y.building):""}</button>`).join("")}</div>`:""}
+    <div class="row" style="margin-top:10px"><button class="plain" id="dPhoto">Add a photo</button><span class="grow"></span><button class="plain" id="dCancel">Cancel</button><button class="plain" id="dOk">Save</button></div>`);
+  $("#dSev").querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{sev=b.dataset.s;$("#dSev").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))});
+  if($("#dSys"))$("#dSys").querySelectorAll("[data-y]").forEach(b=>b.onclick=()=>{sysId=b.dataset.y;$("#dSys").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))});
+  $("#dPhoto").onclick=()=>takePhoto(ph=>{photo=ph;$("#dPhoto").textContent="Photo added ✓"});
+  $("#dCancel").onclick=closeSheet;
+  $("#dOk").onclick=async()=>{const text=$("#dText").value.trim();if(text.length<3){say("Say what's wrong");return}
+    const at=new Date().toISOString(),id="d"+Date.now();
+    results.defects.push({id,text,severity:sev,system_id:sysId,photo,engineer:engineer(),at,asset:pre.asset?pre.asset.id:""});
+    if(pre.asset)results.assets[pre.asset.id]={id:pre.asset.id,ref:pre.asset.ref,outcome:"fault",note:text,engineer:engineer(),at};
+    await vSave();closeSheet();say("Defect kept: it goes to the office with your results");vsys>=0?systemPage(vsys):visitPage()}}
+
+function signSheet(){const sg=results.signature||{};
+  openSheet(`<div class="big">Customer's signature</div><div class="muted">The customer signs to say you've been and they've been told what you found. It's a record of the visit, not an approval.</div>
+    <input id="sgName" type="text" placeholder="Customer's full name" value="${esc(sg.client||"")}" style="margin-top:8px">
+    <canvas id="sgPad" width="600" height="220" style="width:100%;height:150px;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;margin-top:8px"></canvas>
+    <div class="row" style="margin-top:10px"><button class="plain" id="sgClear">Clear</button><span class="grow"></span><button class="plain" id="sgCancel">Cancel</button><button class="plain" id="sgSave">Save</button></div>`);
+  const pad=$("#sgPad"),g=pad.getContext("2d");let drawing=false,inked=false;g.lineWidth=3;g.lineCap="round";g.strokeStyle="#111";
+  const at=e=>{const r=pad.getBoundingClientRect();return[(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height]};
+  pad.onpointerdown=e=>{drawing=true;const[x,y]=at(e);g.beginPath();g.moveTo(x,y)};
+  pad.onpointermove=e=>{if(!drawing)return;const[x,y]=at(e);g.lineTo(x,y);g.stroke();inked=true};
+  pad.onpointerup=pad.onpointercancel=()=>{drawing=false};
+  $("#sgClear").onclick=()=>{g.clearRect(0,0,pad.width,pad.height);inked=false};$("#sgCancel").onclick=closeSheet;
+  $("#sgSave").onclick=async()=>{const client=$("#sgName").value.trim();if(client.length<2){say("Type the customer's full name");return}
+    if(!inked){say("The customer signs in the box first");return}
+    results.signature={client,at:new Date().toISOString(),image:pad.toDataURL("image/png")};await vSave();closeSheet();visitPage()}}
+
+async function finishVisit(){const r=results,t=vTotals(job,r);
+  if(!r.finished){if(t.d<t.n&&!confirm(`${t.n-t.d} check(s) or device(s) aren't ticked. Finish anyway? (Mark devices you couldn't test as not tested, with the reason.)`))return;
+    r.finished=true;r.left=new Date().toISOString();if(!r.arrived)r.arrived=r.left;await vSave()}
+  await sendVisit()}
+
+async function sendVisit(){const r=results;
+  const out={format:VISIT_RESULTS,version:1,id:crypto.randomUUID?crypto.randomUUID():"r"+Date.now(),job:job.job,number:job.number,engineer:engineer(),
+    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:r.defects,readings:r.readings,summary:r.summary,
+    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature?{signature:r.signature}:{})};
+  if(!out.checks.length&&!out.assets.length&&!out.defects.length&&!out.readings&&!out.summary&&!out.finished){say("Nothing to send yet");return}
+  const name=`${job.number} ${job.site.name.replace(/[^\w\- ]+/g,"").slice(0,30)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${out.sent_at.slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
+  const file=new File([JSON.stringify(out)],name,{type:"application/json"});
+  const done=async()=>{r.sent=out.sent_at;await vSave();visitPage()};
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site: ${job.number}`});await done();say("Sent");return}}catch(e){if(e.name==="AbortError")return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  await done();say("Saved to Downloads: send that file to the office",5000)}

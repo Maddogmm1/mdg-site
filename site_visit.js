@@ -13,7 +13,7 @@ const isVisit=j=>j&&j.format===VISIT;
 let vsys=-1;   /* the system open on screen, or -1 for the visit page */
 let vplan=null;   /* the floor plan open on screen (a system's plan from the MDG design), or null */
 
-function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],parts:[],extra:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
+function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],declined:[],parts:[],extra:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
 function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
 function vTotals(j,r){let n=0,d=0;for(const s of j.systems){n+=s.assets.length+s.checks.length;const c=vCounts(r,s);d+=c.a+c.c}return{n,d}}
 async function vSave(){if(!isVisit(job))return;results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon()}
@@ -36,6 +36,7 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   let h=`<div class="card"><div class="big">${esc(job.kind_name)}${job.priority!=="normal"?` · <span style="color:var(--stop)">${esc(job.priority)}</span>`:""}</div>
     <div>${esc(job.title)}</div>${job.description?`<p>${esc(job.description).replace(/\n/g,"<br>")}</p>`:""}
     <div class="muted" style="margin-top:6px">${esc(job.customer)}</div>
+    ${(job.crew||[]).length?`<div class="muted">With: ${job.crew.map(esc).join(", ")}</div>`:""}
     ${addr?`<div style="margin-top:6px"><a href="https://maps.google.com/?q=${encodeURIComponent(addr)}" target="_blank" rel="noopener">${esc(addr)}</a></div>`:""}
     ${s.contact||s.phone?`<div>${esc(s.contact)} ${s.phone?`<a href="tel:${esc(s.phone.replace(/\s+/g,""))}">${esc(s.phone)}</a>`:""}</div>`:""}
     ${s.access?`<p class="notice" style="margin-top:8px">Access: ${esc(s.access)}</p>`:""}
@@ -47,7 +48,10 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   const mine=r.defects;
   h+=`<div class="card"><div class="big">Defects found</div>${mine.length?mine.map((d,i)=>`<div style="border-top:1px solid var(--line);padding:8px 0" class="row"><div class="grow">${esc(d.text)}<div class="muted">${esc((job.severities.find(x=>x[0]===d.severity)||["",""])[1].split(":")[0])}${d.photo?" · photo":""}</div></div><button class="plain" data-deld="${i}">Remove</button></div>`).join(""):`<div class="muted">None yet.</div>`}
     <p><button class="primary stop" id="vDefect">Add a defect</button></p>
-    ${job.defects.length?`<div class="muted">Already known on this site: ${job.defects.map(d=>esc(d.text)).join("; ")}</div>`:""}</div>
+    ${job.defects.length?`<div class="muted" style="margin-top:8px">Already known on this site:</div>${job.defects.map(d=>{const no=(r.declined||[]).find(x=>x.id===d.id);
+      return `<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow">${esc(d.text)}${no?`<div class="muted">The customer won't have it done: ${esc(no.who)}</div>`:""}</div>
+      ${no?`<button class="plain" data-undecl="${esc(d.id)}">Undo</button>`:d.status==="booked"?"":`<button class="plain" data-decl="${esc(d.id)}">Customer won't have it done</button>`}</div>`}).join("")}`:""}</div>
+    ${(job.on_order||[]).length?`<div class="card"><div class="big">Parts on order for this job</div>${job.on_order.map(o=>`<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc(o.number)}</b> from ${esc(o.supplier)}${o.expected?" · due "+esc(new Date(o.expected).toLocaleDateString()):""}<div class="muted">${o.lines.map(esc).join("; ")}</div></div>`).join("")}</div>`:""}
     ${(job.parts||[]).length?`<div class="card"><div class="big">Parts used</div>${(r.parts||[]).length?(r.parts||[]).map((x,i)=>`<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow">${esc(x.qty)} × ${esc(x.name)}</div><button class="plain" data-delp="${i}">Remove</button></div>`).join(""):`<div class="muted">None yet. They come off your van's stock.</div>`}
     <p><button class="plain" id="vPart" style="width:100%">Add a part used</button></p></div>`:""}
     <div class="card"><div class="big">Extra work asked for on site</div><div class="muted">Something the customer asked for that isn't this job: it goes to the office as a new call-out.</div>
@@ -64,6 +68,8 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   $("#main").querySelectorAll("[data-sys]").forEach(b=>b.onclick=()=>systemPage(+b.dataset.sys));
   $("#main").querySelectorAll("[data-deld]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this defect?"))return;r.defects.splice(+b.dataset.deld,1);await vSave();visitPage()});
   $("#vDefect").onclick=()=>defectSheet();
+  $("#main").querySelectorAll("[data-decl]").forEach(b=>b.onclick=()=>declineSheet(b.dataset.decl));
+  $("#main").querySelectorAll("[data-undecl]").forEach(b=>b.onclick=async()=>{r.declined=(r.declined||[]).filter(x=>x.id!==b.dataset.undecl);await vSave();visitPage()});
   if($("#vPart"))$("#vPart").onclick=partSheet;
   $("#vExtra").onclick=extraSheet;
   $("#main").querySelectorAll("[data-dele]").forEach(b=>b.onclick=async()=>{r.extra.splice(+b.dataset.dele,1);await vSave();visitPage()});
@@ -185,6 +191,17 @@ function extraSheet(){let done=true,photo="";
     results.extra=results.extra||[];results.extra.push({id:"x"+Date.now(),title,text:$("#xText").value.trim(),done,photo,engineer:engineer(),at:new Date().toISOString()});
     await vSave();closeSheet();visitPage()}}
 
+/* 27 Dec: a known defect the customer says, on site, they won't have put right: who said so is kept, and the
+   office records it as declined (the record a firm most needs after a fire) */
+function declineSheet(id){const d=job.defects.find(x=>x.id===id);if(!d)return;
+  openSheet(`<div class="big">The customer won't have it done</div><div class="muted">${esc(d.text)}</div>
+    <input id="nWho" type="text" placeholder="Who said so (name and role)" style="margin-top:8px">
+    <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="nCancel">Cancel</button><button class="plain" id="nOk">Save</button></div>`);
+  $("#nCancel").onclick=closeSheet;
+  $("#nOk").onclick=async()=>{const who=$("#nWho").value.trim();if(who.length<2){say("Say who said so");return}
+    results.declined=(results.declined||[]).filter(x=>x.id!==id);results.declined.push({id,who,engineer:engineer(),at:new Date().toISOString()});
+    await vSave();closeSheet();say("Kept: it goes to the office with your results");visitPage()}}
+
 function partSheet(){let pick=null;
   openSheet(`<div class="big">A part used</div><input id="pSearch" type="text" placeholder="Search parts (name or code)" style="margin-top:8px">
     <div id="pList" class="chips" style="max-height:40vh;overflow:auto"></div>
@@ -192,7 +209,9 @@ function partSheet(){let pick=null;
     <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="pCancel">Cancel</button><button class="plain" id="pOk">Add</button></div>`);
   const list=()=>{if(!isVisit(job)||!$("#pSearch"))return;const q=$("#pSearch").value.trim().toLowerCase();
     const hits=job.parts.filter(x=>!q||x.name.toLowerCase().includes(q)||(x.code||"").toLowerCase().includes(q)).slice(0,40);
-    $("#pList").innerHTML=hits.map(x=>`<button class="chip${pick&&pick.id===x.id?" on":""}" data-p="${esc(x.id)}">${esc(x.name)}${x.code?" · "+esc(x.code):""}</button>`).join("")||`<span class="muted">No part matches.</span>`;
+    const van=job.van||{};
+    hits.sort((a,b)=>(van[b.id]?1:0)-(van[a.id]?1:0));       /* 27 Dec: what's on the van first, with how many */
+    $("#pList").innerHTML=hits.map(x=>`<button class="chip${pick&&pick.id===x.id?" on":""}" data-p="${esc(x.id)}">${esc(x.name)}${x.code?" · "+esc(x.code):""}${van[x.id]?` · ${esc(van[x.id])} on your van`:""}</button>`).join("")||`<span class="muted">No part matches.</span>`;
     $("#pList").querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{pick=job.parts.find(x=>x.id===b.dataset.p);list()})};
   list();$("#pSearch").oninput=list;$("#pCancel").onclick=closeSheet;
   $("#pOk").onclick=async()=>{const qty=parseFloat($("#pQty").value.replace(",","."));
@@ -249,7 +268,7 @@ function impairedSheet(){
 /* the phone sends its whole visit each time it changes: a photo or signature the office already has goes once */
 const sentOnce=(list,r)=>(list||[]).map(x=>x.photo&&(r.photosSent||[]).includes(x.id)?{...x,photo:""}:x);
 function visitBody(r,id,j){return {format:VISIT_RESULTS,version:1,id,job:(j||job).job,engineer:engineer(),
-    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:sentOnce(r.defects,r),parts:r.parts||[],extra:sentOnce(r.extra,r),readings:r.readings,measured:r.measured||{},summary:r.summary,impaired:r.impaired||null,
+    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:sentOnce(r.defects,r),declined:r.declined||[],parts:r.parts||[],extra:sentOnce(r.extra,r),readings:r.readings,measured:r.measured||{},summary:r.summary,impaired:r.impaired||null,
     arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature&&r.signatureSent!==r.signature.at?{signature:r.signature}:{})}}
 /* once a set has reached the office: its photos and signature needn't go again */
 function visitSent(r,body){r.photosSent=[...new Set([...(r.photosSent||[]),...[...(body.defects||[]),...(body.extra||[])].filter(x=>x.photo).map(x=>x.id)])];

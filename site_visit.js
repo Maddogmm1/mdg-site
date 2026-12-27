@@ -66,7 +66,11 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   $("#main").innerHTML=h;
   $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
   $("#main").querySelectorAll("[data-sys]").forEach(b=>b.onclick=()=>systemPage(+b.dataset.sys));
-  $("#main").querySelectorAll("[data-deld]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this defect?"))return;r.defects.splice(+b.dataset.deld,1);await vSave();visitPage()});
+  $("#main").querySelectorAll("[data-deld]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this defect?"))return;const d=r.defects.splice(+b.dataset.deld,1)[0];
+    /* audit, 27 Dec: its device or check isn't left on fault with no defect behind it */
+    if(d&&d.asset&&r.assets[d.asset]&&r.assets[d.asset].outcome==="fault"&&!faultDefects("asset",d.asset).length)delete r.assets[d.asset];
+    if(d&&d.check&&r.checks[d.check]&&r.checks[d.check].outcome==="fault"&&!faultDefects("check",d.check).length)delete r.checks[d.check];
+    await vSave();visitPage()});
   $("#vDefect").onclick=()=>defectSheet();
   $("#main").querySelectorAll("[data-decl]").forEach(b=>b.onclick=()=>declineSheet(b.dataset.decl));
   $("#main").querySelectorAll("[data-undecl]").forEach(b=>b.onclick=async()=>{r.declined=(r.declined||[]).filter(x=>x.id!==b.dataset.undecl);await vSave();visitPage()});
@@ -81,7 +85,7 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   $("#vSign").onclick=signSheet;
   $("#vFinish").onclick=finishVisit}
 
-function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
+function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();const same=vsys===i,keepY=window.scrollY;vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
   let h=y.detail?`<div class="muted" style="margin-bottom:10px">${esc(y.detail)}</div>`:"";
   if(y.checks.length){h+=`<div class="card"><div class="big">Checks</div>`;
     for(const c of y.checks){const v=r.checks[c.id];h+=`<div style="border-top:1px solid var(--line);padding:10px 0"><div>${esc(c.text)}</div>
@@ -97,14 +101,16 @@ function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();vsys
     h+=`</div>`}
   if(!y.checks.length&&!y.assets.length)h+=`<p class="muted">The office sent nothing to tick for this system. Add defects and notes on the visit page.</p>`;
   h+=`<p><button class="plain" id="vBack" style="width:100%">Back to the visit</button></p>`;
-  $("#main").innerHTML=h;window.scrollTo(0,0);
+  $("#main").innerHTML=h;window.scrollTo(0,same?keepY:0);   /* audit, 27 Dec: a tick kept the list where it was */
   const stamp=()=>({engineer:engineer(),at:new Date().toISOString()});
   $("#main").querySelectorAll("[data-chk]").forEach(b=>b.onclick=async()=>{const c=y.checks.find(x=>x.id===b.dataset.chk),o=b.dataset.o;
-    if(r.checks[c.id]&&r.checks[c.id].outcome===o){if(!confirm("Clear this check's result?"))return;delete r.checks[c.id];await vSave();return systemPage(i)}
+    if(r.checks[c.id]&&r.checks[c.id].outcome===o){if(!confirm("Clear this check's result?"))return;if(o==="fault"&&!await undoFault("check",c.id))return;delete r.checks[c.id];await vSave();return systemPage(i)}
+    if(r.checks[c.id]&&r.checks[c.id].outcome==="fault"&&!await undoFault("check",c.id))return;
     if(o==="fault")return defectSheet({system:y,check:c});      /* review, 26 Dec: one form, not a pop-up and a defect */
     r.checks[c.id]={id:c.id,text:c.text,outcome:o,note:"",...stamp()};await vSave();systemPage(i)});
   $("#main").querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{const a=y.assets.find(x=>x.id===b.dataset.a),o=b.dataset.o;
-    if(r.assets[a.id]&&r.assets[a.id].outcome===o){if(!confirm(`Clear ${a.ref||a.device}'s result?`))return;delete r.assets[a.id];await vSave();return systemPage(i)}
+    if(r.assets[a.id]&&r.assets[a.id].outcome===o){if(!confirm(`Clear ${a.ref||a.device}'s result?`))return;if(o==="fault"&&!await undoFault("asset",a.id))return;delete r.assets[a.id];await vSave();return systemPage(i)}
+    if(r.assets[a.id]&&r.assets[a.id].outcome==="fault"&&o!=="fault"&&!await undoFault("asset",a.id))return;
     if(o==="ok"){r.assets[a.id]={id:a.id,ref:a.ref,outcome:o,note:"",...stamp()};await vSave();return systemPage(i)}
     if(o==="fault")return defectSheet({system:y,asset:a});
     let pick="";openSheet(`<div class="big">${esc(a.ref||a.device)}: why not tested?</div><div class="chips">${NOT_TESTED.map(t=>`<button class="chip" data-r="${t}">${t}</button>`).join("")}</div>
@@ -118,6 +124,12 @@ function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();vsys
     if(!a){say(`${code}: not on this system's list`,5000);return}vFindText=a.ref;$("#vFind").value=a.ref;vFilter();say(`${a.ref} · ${a.device}`)});
   $("#vBack").onclick=()=>{vFindText="";visitPage()}}
 let vFindText="";
+/* audit, 27 Dec: a device or check whose fault is undone takes its defect with it (asked first), and a defect
+   removed puts its device or check back to not done, so the record never contradicts itself */
+function faultDefects(kind,id){return results.defects.filter(d=>kind==="asset"?d.asset===id:d.check===id)}
+async function undoFault(kind,id){const ds=faultDefects(kind,id);if(!ds.length)return true;
+  if(!confirm(ds.length===1?"This had a defect recorded: take the defect off too?":`This had ${ds.length} defects recorded: take them off too?`))return false;
+  results.defects=results.defects.filter(d=>!ds.includes(d));return true}
 /* only the devices that match what's typed (or scanned): a reference, a room, a zone */
 function vFilter(){const q=vFindText.trim().toLowerCase();
   document.querySelectorAll("[data-row]").forEach(el=>el.classList.toggle("hide",!!q&&!el.dataset.text.includes(q)));
@@ -147,7 +159,7 @@ function defectSheet(pre){pre=pre||{};let sev="non_critical",sysId=pre.system?pr
   $("#dCancel").onclick=closeSheet;
   $("#dOk").onclick=async()=>{const text=$("#dText").value.trim();if(text.length<3){say("Say what's wrong");return}
     const at=new Date().toISOString(),id="d"+Date.now();
-    results.defects.push({id,text,severity:sev,system_id:sysId,photo,engineer:engineer(),at,asset:pre.asset?pre.asset.id:""});
+    results.defects.push({id,text,severity:sev,system_id:sysId,photo,engineer:engineer(),at,asset:pre.asset?pre.asset.id:"",check:pre.check?pre.check.id:""});
     if(pre.asset)results.assets[pre.asset.id]={id:pre.asset.id,ref:pre.asset.ref,outcome:"fault",note:text,engineer:engineer(),at};
     if(pre.check)results.checks[pre.check.id]={id:pre.check.id,text:pre.check.text,outcome:"fault",note:text,engineer:engineer(),at};
     await vSave();closeSheet();say("Defect kept: it goes to the office with your results");if(pre.back)return pre.back();vsys>=0?systemPage(vsys):visitPage()}}
@@ -173,9 +185,10 @@ function visitTap(p){const tol=Math.max(22/view.s,10);let best=null,bd=1e9;
   openSheet(`<div class="big">${esc(a.ref)} · ${esc(a.device)}</div><div class="muted">${esc([a.floor,a.room,a.zone&&"zone "+a.zone].filter(Boolean).join(" · "))}</div>
     <p><button class="primary go" id="pOkT">Tested OK</button></p><p><button class="primary stop" id="pFault">Fault…</button></p>
     <p><button class="plain" id="pNot" style="width:100%">Not tested…</button></p>`);
-  $("#pOkT").onclick=async()=>{results.assets[a.id]={id:a.id,ref:a.ref,outcome:"ok",note:"",engineer:engineer(),at:new Date().toISOString()};await vSave();closeSheet();visitDraw()};
+  const wasFault=()=>results.assets[a.id]&&results.assets[a.id].outcome==="fault";
+  $("#pOkT").onclick=async()=>{if(wasFault()&&!await undoFault("asset",a.id))return;results.assets[a.id]={id:a.id,ref:a.ref,outcome:"ok",note:"",engineer:engineer(),at:new Date().toISOString()};await vSave();closeSheet();visitDraw()};
   $("#pFault").onclick=()=>{const y=vplan.sys;closeSheet();defectSheet({system:y,asset:a,back:visitDraw})};
-  $("#pNot").onclick=async()=>{const why=prompt("Why not tested? (e.g. No access)","No access");if(!why)return;
+  $("#pNot").onclick=async()=>{const why=prompt("Why not tested? (e.g. No access)","No access");if(!why)return;if(wasFault()&&!await undoFault("asset",a.id))return;
     results.assets[a.id]={id:a.id,ref:a.ref,outcome:"not_tested",note:why,engineer:engineer(),at:new Date().toISOString()};await vSave();closeSheet();visitDraw()}}
 
 function extraSheet(){let done=true,photo="";

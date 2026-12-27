@@ -302,7 +302,9 @@ function openSheet(h){clearTimeout(closeSheet.t);$("#sheet").innerHTML=h;$("#she
 function closeSheet(){$("#sheet").classList.remove("open");$("#scrim").classList.remove("open");
   /* QA, 26 Dec: a closed sheet's boxes and buttons go once it has slid away, so nothing in it acts on a job left */
   clearTimeout(closeSheet.t);closeSheet.t=setTimeout(()=>{if(!$("#sheet").classList.contains("open"))$("#sheet").innerHTML=""},300)}
-$("#scrim").onclick=()=>{if(Date.now()-sheetOpenedAt>500)closeSheet()};
+/* audit, 27 Dec: a stray tap beside a sheet doesn't throw away what was typed in it */
+function sheetTyped(){return [...$("#sheet").querySelectorAll("textarea,input[type=text],input:not([type])")].some(x=>x.value.trim()&&x.value!==x.defaultValue)}
+$("#scrim").onclick=()=>{if(Date.now()-sheetOpenedAt<=500)return;if(sheetTyped()&&!confirm("Close this and lose what you've typed?"))return;closeSheet()};
 function deviceSheet(d){const f=job.floors[floorIdx],mine=results.items[d.id],it=mine||office[d.id],st=stateOf(d.id);
   openSheet(`<div class="row"><div class="grow"><div class="big">${esc(d.ref)} · ${esc(d.type_name)}</div><div class="muted">${esc(d.room||"")}</div></div>
     <span class="state s-${st}">${{todo:"To do",fitted:"Fitted",not_fitted:"Not fitted"}[st]}</span></div>

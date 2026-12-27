@@ -191,6 +191,7 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
   h+=CLOUD?`<label class="plain" for="packIn" style="display:block;text-align:center">Open a job from a file</label><input id="packIn" type="file" class="hide">`:`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
     <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
     ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
+  h+=`<p class="muted" id="version" style="text-align:center;font-size:13px">Version ${SITE_VERSION}</p>`;
   if(db&&keptSafe===false)h+=`<p class="notice" id="notKept">This phone may clear what's kept on this page if it isn't used for a while. Add it to your home screen (Share, then Add to Home Screen) so your ticks and photos are kept safely until they're sent.</p>`;
   // 21 Dec (the owner: engineers "get straight to business"): once, how to put the page on the home screen
   const standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
@@ -397,7 +398,24 @@ $("#add").onclick=()=>{mode="add";say("Tap where the extra device is",4000)};
 $("#next").onclick=()=>{const f=job.floors[floorIdx],d=f.devices.find(x=>stateOf(x.id)==="todo");if(!d){say("Every device on this floor is done");return}
   const pl=$("#plan");view.s=Math.max(view.s,1.2);view.x=pl.clientWidth/2-d.x*view.s;view.y=pl.clientHeight/2-d.y*view.s;apply();deviceSheet(d)};
 window.addEventListener("resize",()=>floorIdx>=0?draw():(typeof vplan!=="undefined"&&vplan&&visitDraw()));
-if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
+  /* 28 Dec: a new version took over while the page was open: one tap reloads into it (nothing typed is lost:
+     ticks and photos are kept on the phone as they're made) */
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!had||$("#updateReady"))return;
+    const b=document.createElement("button");b.id="updateReady";b.className="primary";b.textContent="An update is ready: tap to reload";
+    b.style.cssText="position:fixed;left:12px;right:12px;bottom:12px;z-index:60";b.onclick=()=>location.reload();document.body.appendChild(b)});
+  navigator.serviceWorker.register("sw.js").catch(()=>{})}
+/* 28 Dec: the phone's Back button (Android, and the back swipe) closes the open sheet, then goes up one level,
+   the same as the page's own Back; only at the top does it leave the page. Something typed asks first. */
+const SITE_VERSION="v12";
+try{history.replaceState({site:0},"");history.pushState({site:1},"")}catch(e){}
+window.addEventListener("popstate",()=>{const again=()=>{try{history.pushState({site:1},"")}catch(e){}};
+  if($("#sheet").classList.contains("open")){
+    if(sheetTyped()&&!confirm("Close this and lose what you've typed?")){again();return}
+    const x=$("#scanX");if(x)x.click();else closeSheet();again();return}
+  if(!$("#back").classList.contains("hide")){$("#back").onclick();again();return}
+  history.back()});
 /* review, 26 Dec: ask the browser to keep this page's data (iPhones can clear a site's storage after a while
    unused otherwise); the home screen says whether it is kept safely */
 let keptSafe=null;

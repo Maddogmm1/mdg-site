@@ -60,10 +60,23 @@ button.jobnotes{width:100%;text-align:left;background:#fff;border:1px solid var(
 .banner{position:fixed;left:12px;right:12px;top:64px;z-index:8;background:var(--block-a);color:#fff;border-radius:10px;padding:12px 14px;display:none}
 .notice{background:#FFF6E5;border:1px solid #F5C26B;border-radius:10px;padding:10px 12px;font-size:14px}
 .hide{display:none!important}
+/* audit, 27 Dec: everything you tap is at least 48 px (gloves, ladders); device rows with worded buttons */
+button,label.primary,label.plain,.chip,input[type=text],input[type=password]{min-height:48px}
+header button{min-height:44px}
+.dev{border-top:1px solid var(--line);padding:10px 0}
+.acts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
+.acts .chip{margin:0;font-size:16px;font-weight:600;min-height:52px;padding:6px 4px}
+button.plain.stop{color:var(--stop);border-color:var(--stop);font-weight:600;width:100%}
+.status{position:sticky;top:54px;z-index:4;background:#fff;border-bottom:1px solid var(--line);padding:8px 14px;font-size:14px;display:flex;align-items:center;gap:10px}
+.status.bad{background:#FEF3F2;color:var(--stop)}.status.ok{color:var(--go)}
+.status button{min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid currentColor;background:#fff;color:inherit;font:inherit;font-weight:600}
+.check li{margin:4px 0}.check .no{color:var(--stop);font-weight:600}
+@media (orientation:landscape) and (max-height:540px){.sheet{max-height:98vh}.sgSum{display:none}#sgPad{height:55vh!important}}
 </style>
 </head>
 <body>
 <header><button id="back" class="hide" aria-label="Back">‹ Back</button><span class="mark" id="mark" aria-hidden="true"><span id="markName">MDG</span><i></i><i></i></span><h1 id="title">Site</h1><button id="send" class="hide">Send results</button></header>
+<div id="status" class="status hide" role="status" aria-live="polite"><span id="statusText" class="grow"></span><button id="statusTry" class="hide">Try now</button></div>
 <main id="main"></main>
 <div id="plan" class="hide"><div id="stage"><img id="img" alt="Floor plan"><svg id="pins"></svg></div></div>
 <div id="tools" class="tools hide"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="next" aria-label="Next device to do" title="Next to do">→</button><button id="add" aria-label="Add a device not on the design" title="Add a device">＋●</button></div>

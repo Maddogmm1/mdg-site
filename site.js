@@ -12,8 +12,14 @@ let db=null, memory={jobs:{},results:{},keys:{}}, job=null, results=null, floorI
 function openDb(){return new Promise(res=>{try{const r=indexedDB.open("mdg-site",2);
   r.onupgradeneeded=()=>{for(const n of ["jobs","results","keys"])if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n)};
   r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>res()}catch(e){res()}})}
+/* audit, 27 Dec: a full phone said nothing and lost the tick; now it says so plainly and keeps it in the page */
+let phoneFull=false;
 function put(store,key,val){if(!db){memory[store][key]=val;return Promise.resolve()}
-  return new Promise((res,rej)=>{const t=db.transaction(store,"readwrite");t.objectStore(store).put(val,key);t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+  return new Promise(res=>{let t;const full=e=>{memory[store][key]=val;phoneFull=true;
+      say("This phone is full: free some space (photos, apps). What you've done is kept while this page stays open.",9000);showStatus();res()};
+    try{t=db.transaction(store,"readwrite");t.objectStore(store).put(val,key)}catch(e){return full(e)}
+    t.oncomplete=()=>{if(phoneFull){phoneFull=false;showStatus()}res()};
+    t.onerror=t.onabort=ev=>{const e=t.error||(ev&&ev.target&&ev.target.error);if(ev&&ev.preventDefault)ev.preventDefault();full(e)}})}
 function get(store,key){if(!db)return Promise.resolve(memory[store][key]);
   return new Promise(res=>{const r=db.transaction(store).objectStore(store).get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>res(undefined)})}
 function all(store){if(!db)return Promise.resolve(Object.values(memory[store]));
@@ -47,10 +53,16 @@ const CLOUD=location.pathname.startsWith("/site/")&&!!window.isSecureContext&&!!
 function cget(k){try{return JSON.parse(localStorage.getItem("mdg-cloud-"+k)||"null")}catch(e){return null}}
 function cset(k,v){try{v==null?localStorage.removeItem("mdg-cloud-"+k):localStorage.setItem("mdg-cloud-"+k,JSON.stringify(v))}catch(e){}}
 async function sha256hex(b){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),x=>x.toString(16).padStart(2,"0")).join("")}
+/* audit, 27 Dec: a cloud call on a weak signal could hang for minutes; now it gives up and says why */
+async function timed(path,opts,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{return await fetch(path,{...opts,signal:c.signal})}
+  catch(e){if(e.name==="AbortError")throw new Error(`no answer in ${Math.round(ms/1000)} seconds (weak signal?)`);
+    throw new Error(navigator.onLine?"couldn't reach the cloud":"no signal")}
+  finally{clearTimeout(t)}}
 async function api(method,path,{body,raw}={}){const a=cget("account"),h={};if(a)h.Authorization="Bearer "+a.token;let data;
   if(body){h["Content-Type"]="application/json";data=JSON.stringify(body)}
   else if(raw){h["Content-Type"]="application/octet-stream";h["X-Content-SHA256"]=await sha256hex(raw);data=raw}
-  const r=await fetch(path,{method,headers:h,body:data,cache:"no-store"});
+  const r=await timed(path,{method,headers:h,body:data,cache:"no-store"},raw?45000:20000);
   if(r.status===401&&a){cset("account",null);throw new Error("Please sign in again")}
   if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:`The cloud refused that (${r.status})`)}
   return r}
@@ -71,8 +83,8 @@ function wireAccount(){if($("#signinBtn")){$("#signinBtn").onclick=signIn;$("#pw
 async function signIn(){const login=$("#login").value.trim(),pw=$("#pw").value,code=$("#code").value.trim();
   if(!login||!pw){say("Type your username and password");return}
   $("#signinBtn").disabled=true;say("Signing in…",10000);
-  try{const r=await fetch("/v1/auth/sign-in",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
-      body:JSON.stringify({login,password:await MDGCrypto.signInKey(pw,login),code,device:"Phone"})});
+  try{const r=await timed("/v1/auth/sign-in",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+      body:JSON.stringify({login,password:await MDGCrypto.signInKey(pw,login),code,device:"Phone"})},20000);
     if(r.headers.get("X-Signin-Need")==="code"){$("#code").classList.remove("hide");$("#code").focus();throw new Error((await r.json()).detail)}
     if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:"Sign-in failed")}
     const g=await r.json();$("#banner").style.display="none";
@@ -131,20 +143,39 @@ async function sendCloud(j,r){const since=r.cloudSent||"";
   await put("results",j.job,r);return p.body.format===VISIT_RESULTS?1:p.body.items.length+(p.body.messages||[]).length+(p.body.handover?1:0)}
 let sendTimer=null, sending=false;
 function sendSoon(){if(!CLOUD||!cget("account"))return;clearTimeout(sendTimer);sendTimer=setTimeout(()=>sendAll(true),3000)}
-async function sendAll(quiet){if(!CLOUD||!cget("account")||!navigator.onLine||sending)return 0;sending=true;let n=0;
+async function sendAll(quiet){if(!CLOUD||!cget("account")||!navigator.onLine||sending)return 0;sending=true;let n=0,failed=false;
   try{for(const j of await all("jobs")){if(!j.cloud||j.cloud.finished)continue;const r=(job&&job.job===j.job)?results:await get("results",j.job);if(!r)continue;
       try{n+=await sendCloud(j,r)}
       catch(e){if(!/No such job/.test(e.message))throw e;j.cloud.finished=true;await put("jobs",j.job,j)}}
     if(n&&!quiet)say("Sent to the office")}
-  catch(e){if(!quiet)say("Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",6000)}
-  finally{sending=false}return n}
+  catch(e){failed=true;lastSendError={msg:e.message,at:new Date().toISOString()};
+    if(!quiet)say("Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",6000)}
+  finally{sending=false;if(!failed)lastSendError=null;showStatus()}return n}
+let lastSendError=null;
+/* audit, 27 Dec: one line, always there on a job, saying where your work is */
+function hhmm(iso){return iso?new Date(iso).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}
+function showStatus(){const el=$("#status");if(!el)return;
+  const r=typeof results!=="undefined"?results:null,open=typeof job!=="undefined"&&job&&r;
+  if(!open){el.classList.add("hide");return}
+  let t="",cls="",retry=false;const waiting=unsent(r);
+  if(phoneFull){t="⚠ Phone full: free some space. Your work is kept only while this page stays open.";cls="bad"}
+  else if(job.cloud){if(job.cloud.finished)t="The office has finished this job.";
+    else if(!cget("account")){t="Kept on this phone · sign in to send it";cls="bad"}
+    else if(lastSendError&&waiting){t=`Couldn't send at ${hhmm(lastSendError.at)} (${lastSendError.msg}) · kept on this phone`;cls="bad";retry=true}
+    else if(waiting)t=navigator.onLine?"Kept on this phone · sending…":"No signal · kept on this phone, it goes when there's signal";
+    else if(r.sent){t=`✓ All sent at ${hhmm(r.sent)}`;cls="ok"}
+    else t="Kept on this phone"}
+  else t=r.sent?`Kept on this phone · last shared at ${hhmm(r.sent)}`:"Kept on this phone · not sent yet";
+  $("#statusText").textContent=t;el.className="status"+(cls?" "+cls:"");$("#statusTry").classList.toggle("hide",!retry)}
+$("#statusTry").onclick=async()=>{await sendAll(false);showStatus()};
+window.addEventListener("online",()=>showStatus());window.addEventListener("offline",()=>showStatus());
 function unsent(r){if(!r)return 0;if(r.format===VISIT_RESULTS)return r.updated&&(!r.cloudSent||r.updated>r.cloudSent)?1:0;const since=r.cloudSent||"";return itemsOf(r).filter(i=>!since||i.at>since).length+(r.messages||[]).filter(m=>!m.sent).length+(r.handover&&!r.handover.sent?1:0)}
 if(CLOUD){window.addEventListener("online",()=>syncJobs(true));
   document.addEventListener("visibilitychange",()=>document.visibilityState==="visible"&&syncJobs(true));
   setInterval(()=>syncJobs(true),120000)}
 
 /* ---------------------------------------------------------------- screens */
-async function home(){job=null;floorIdx=-1;closeSheet();if(typeof vplan!=="undefined"){vplan=null;vsys=-1}showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
+async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof vplan!=="undefined"){vplan=null;vsys=-1}showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
   $("#title").textContent="Site";const jobs=await all("jobs");const m=$("#main");
   let h=CLOUD?accountCard():`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
     <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
@@ -191,7 +222,7 @@ async function loadPack(file){try{const p=JSON.parse(await file.text());
     await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,{format:"mdg-site-results",items:{}});
     say(`${p.project}: ${p.devices} devices on ${p.floors.length} floor plans`);openJob(p.job)}
   catch(e){alert("That file could not be opened. "+e.message)}}
-async function openJob(id){job=await get("jobs",id);
+async function openJob(id){job=await get("jobs",id);setTimeout(showStatus,0);
   if(isVisit(job)){results=await get("results",id)||visitBlank();if(!engineer()){const n=prompt("Your name (kept with everything you send):","");if(n)setEngineer(n.trim())}return visitPage()}
   office=officeOf(job);results=await get("results",id)||{format:"mdg-site-results",items:{}};
   if(!engineer()){const n=prompt("Your name (kept with every tick you send):","");if(n)setEngineer(n.trim())}
@@ -312,8 +343,8 @@ function deviceSheet(d){const f=job.floors[floorIdx],mine=results.items[d.id],it
     ${it&&it.reason?`<p>Reason: ${esc(it.reason)}</p>`:""}
     ${it?`<p class="muted">${esc(it.engineer||"")} · ${new Date(it.at).toLocaleString()}${mine?"":" · already with the office"}</p>`:""}
     <p><button class="primary go" id="fit">${mine&&st==="fitted"?"Retake the photo":"Fitted: take a photo"}</button></p>
-    <p><button class="primary stop" id="nofit">Not fitted…</button></p>
-    ${mine&&st==="fitted"?`<p><button class="primary move" id="mv">Fitted somewhere else: mark the place</button></p>`:""}
+    <p><button class="plain stop" id="nofit">Not fitted…</button></p>
+    ${mine&&st==="fitted"?`<p><button class="plain" id="mv" style="width:100%">Fitted somewhere else: mark the place</button></p>`:""}
     <textarea id="note" placeholder="Note (optional)">${esc(mine?mine.note:"")}</textarea>
     <div class="row" style="margin-top:10px">${mine?`<button class="plain" id="clear">Undo</button>`:""}<span class="grow"></span><button class="plain" id="close">Done</button></div>`);
   const note=()=>$("#note").value.trim();

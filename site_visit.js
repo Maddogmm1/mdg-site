@@ -8,7 +8,7 @@ const VISIT="mdg-site-visit", VISIT_RESULTS="mdg-site-visit-results";
 const NOT_TESTED=["No access","Couldn't find it","Customer asked not to","Other"];
 /* review, 26 Dec: readings as fields, so they compare from one visit to the next (each is optional) */
 const READINGS=[["battery_v","Battery (standby)","V"],["charger_v","Charger","V"],["quiescent_ma","Quiescent current","mA"],
-  ["alarm_ma","Alarm current","mA"],["earth","Earth fault","none / reading"],["sound_dba","Lowest sound level measured","dB(A)"]];
+  ["alarm_ma","Alarm current","mA"],["earth","Earth fault","none, or the reading","text"],["sound_dba","Lowest sound level measured","dB(A)"]];
 const isVisit=j=>j&&j.format===VISIT;
 let vsys=-1;   /* the system open on screen, or -1 for the visit page */
 let vplan=null;   /* the floor plan open on screen (a system's plan from the MDG design), or null */
@@ -16,7 +16,7 @@ let vplan=null;   /* the floor plan open on screen (a system's plan from the MDG
 function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},defects:[],declined:[],parts:[],extra:[],readings:"",summary:"",arrived:"",left:"",signature:null,finished:false}}
 function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
 function vTotals(j,r){let n=0,d=0;for(const s of j.systems){n+=s.assets.length+s.checks.length;const c=vCounts(r,s);d+=c.a+c.c}return{n,d}}
-async function vSave(){if(!isVisit(job))return;results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon()}
+async function vSave(){if(!isVisit(job))return;results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon();showStatus()}
 function when(iso){return iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}
 
 function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
@@ -30,7 +30,7 @@ async function loadVisit(p){if(p.version>1)throw new Error("This job comes from 
   await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,visitBlank());
   say(`${p.number}: ${p.site.name}`);openJob(p.job)}
 
-function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");
+function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");
   $("#title").textContent=job.number+" · "+job.site.name;const r=results,s=job.site;
   const addr=[s.address,s.postcode].filter(Boolean).join(", ");
   let h=`<div class="card"><div class="big">${esc(job.kind_name)}${job.priority!=="normal"?` · <span style="color:var(--stop)">${esc(job.priority)}</span>`:""}</div>
@@ -47,7 +47,7 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
   h+=`</div>`;
   const mine=r.defects;
   h+=`<div class="card"><div class="big">Defects found</div>${mine.length?mine.map((d,i)=>`<div style="border-top:1px solid var(--line);padding:8px 0" class="row"><div class="grow">${esc(d.text)}<div class="muted">${esc((job.severities.find(x=>x[0]===d.severity)||["",""])[1].split(":")[0])}${d.photo?" · photo":""}</div></div><button class="plain" data-deld="${i}">Remove</button></div>`).join(""):`<div class="muted">None yet.</div>`}
-    <p><button class="primary stop" id="vDefect">Add a defect</button></p>
+    <p><button class="plain stop" id="vDefect">Add a defect</button></p>
     ${job.defects.length?`<div class="muted" style="margin-top:8px">Already known on this site:</div>${job.defects.map(d=>{const no=(r.declined||[]).find(x=>x.id===d.id);
       return `<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow">${esc(d.text)}${no?`<div class="muted">The customer won't have it done: ${esc(no.who)}</div>`:""}</div>
       ${no?`<button class="plain" data-undecl="${esc(d.id)}">Undo</button>`:d.status==="booked"?"":`<button class="plain" data-decl="${esc(d.id)}">Customer won't have it done</button>`}</div>`}).join("")}`:""}</div>
@@ -58,7 +58,7 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
     ${(r.extra||[]).map((x,i)=>`<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow"><b>${esc(x.title)}</b> ${x.done?"(done)":"(to book)"}<div class="muted">${esc(x.text)}</div></div><button class="plain" data-dele="${i}">Remove</button></div>`).join("")}
     <p><button class="plain" id="vExtra" style="width:100%">Add extra work</button></p></div>
     <div class="card"><div class="big">Readings and notes</div><div class="muted">Battery and charger readings, earth faults, what you did, anything the office should know.</div>
-    <div class="readings">${READINGS.map(([k,w,u])=>`<label class="muted">${esc(w)}<input type="text" inputmode="decimal" data-rd="${k}" value="${esc((r.measured||{})[k]||"")}" placeholder="${esc(u)}"></label>`).join("")}</div>
+    <div class="readings">${READINGS.map(([k,w,u,kb])=>`<label class="muted">${esc(w)}<input type="text" inputmode="${kb||"decimal"}" data-rd="${k}" value="${esc((r.measured||{})[k]||"")}" placeholder="${esc(u)}"></label>`).join("")}</div>
     <textarea id="vRead" placeholder="Other readings">${esc(r.readings)}</textarea><textarea id="vSum" placeholder="Note for the office" style="margin-top:8px">${esc(r.summary)}</textarea></div>
     <button class="jobnotes" id="vSign"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${r.signature?`Signed by ${esc(r.signature.client)} at ${when(r.signature.at)}`:"The customer signs to say you've been and what you found"}</div></div><span aria-hidden="true">›</span></div></button>
     <p><button class="primary go" id="vFinish">${r.finished?"Send to the office again":"Finished: send to the office"}</button></p>
@@ -83,7 +83,7 @@ function visitPage(){if(!isVisit(job))return;vsys=-1;floorIdx=-1;showPlan(false)
     if(v)r.measured[inp.dataset.rd]=v;else delete r.measured[inp.dataset.rd];await vSave()});
   $("#vSum").onchange=async e=>{r.summary=e.target.value.trim();await vSave()};
   $("#vSign").onclick=signSheet;
-  $("#vFinish").onclick=finishVisit}
+  $("#vFinish").onclick=()=>finishVisit()}
 
 function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();const same=vsys===i,keepY=window.scrollY;vsys=i;const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
   let h=y.detail?`<div class="muted" style="margin-bottom:10px">${esc(y.detail)}</div>`:"";
@@ -93,11 +93,14 @@ function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();cons
     h+=`</div>`}
   if(y.assets.length){h+=`<div class="card"><div class="big">Devices</div><div class="muted">Tap each one as you test it.</div>
     ${(y.plans||[]).length?`<div class="chips" style="margin-top:8px">${y.plans.map((p,k)=>`<button class="chip" data-plan="${k}">Plan: ${esc(p.name)}</button>`).join("")}</div>`:""}
-    <div class="row" style="margin-top:8px"><input id="vFind" type="text" placeholder="Find a device: its reference or room" class="grow">${"BarcodeDetector" in window?`<button class="plain" id="vScan">Scan</button>`:""}</div>`;let fl=null;
+    <div class="row" style="margin-top:8px"><input id="vFind" type="text" placeholder="Find a device: its reference or room" class="grow">${"BarcodeDetector" in window?`<button class="plain" id="vScan">Scan</button>`:""}</div>
+    <div class="chips"><button class="chip${vTodoOnly?" on":""}" id="vTodo">Not done yet (${y.assets.filter(a=>!r.assets[a.id]).length})</button></div>`;let fl=null;
     for(const a of y.assets){if(a.floor!==fl){fl=a.floor;h+=`<div class="muted" style="margin-top:12px;font-weight:600" data-fl="${esc(fl||"")}">${esc(fl||"Floor not given")}</div>`}
       const v=r.assets[a.id],st=v?v.outcome:"";
-      h+=`<div class="row" data-row="${esc(a.id)}" data-text="${esc([a.ref,a.device,a.room,a.zone].join(" ").toLowerCase())}" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow"><b>${esc(a.ref||"—")}</b> ${esc(a.device)}<div class="muted">${esc([a.room,a.zone&&"zone "+a.zone].filter(Boolean).join(" · "))}${v&&v.note?" · "+esc(v.note):""}</div></div>
-        <button class="chip big-tick${st==="ok"?" on ok":""}" data-a="${esc(a.id)}" data-o="ok" aria-label="Tested OK">✓</button><button class="chip big-tick${st==="fault"?" on bad":""}" data-a="${esc(a.id)}" data-o="fault" aria-label="Fault">✕</button><button class="chip big-tick${st==="not_tested"?" on":""}" data-a="${esc(a.id)}" data-o="not_tested" aria-label="Not tested">–</button></div>`}
+      /* audit, 27 Dec: the full name on its own line, worded buttons, and when it was last tested */
+      const last=a.last?`Last tested ${new Date(a.last).toLocaleDateString([],{day:"numeric",month:"short",year:"numeric"})}`:"Not tested before";
+      h+=`<div class="dev" data-row="${esc(a.id)}" data-done="${st?1:0}" data-text="${esc([a.ref,a.device,a.room,a.zone].join(" ").toLowerCase())}"><div><b>${esc(a.ref||"—")}</b> ${esc(a.device)}</div><div class="muted">${esc([a.room,a.zone&&"zone "+a.zone,last].filter(Boolean).join(" · "))}${v&&v.note?" · "+esc(v.note):""}</div>
+        <div class="acts"><button class="chip${st==="ok"?" on ok":""}" data-a="${esc(a.id)}" data-o="ok">✓ OK</button><button class="chip${st==="fault"?" on bad":""}" data-a="${esc(a.id)}" data-o="fault">✕ Fault</button><button class="chip${st==="not_tested"?" on":""}" data-a="${esc(a.id)}" data-o="not_tested">– Not tested</button></div></div>`}
     h+=`</div>`}
   if(!y.checks.length&&!y.assets.length)h+=`<p class="muted">The office sent nothing to tick for this system. Add defects and notes on the visit page.</p>`;
   h+=`<p><button class="plain" id="vBack" style="width:100%">Back to the visit</button></p>`;
@@ -120,10 +123,11 @@ function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();cons
       r.assets[a.id]={id:a.id,ref:a.ref,outcome:o,note:pick==="Other"?more:pick+(more?": "+more:""),...stamp()};await vSave();closeSheet();systemPage(i)}});
   $("#main").querySelectorAll("[data-plan]").forEach(b=>b.onclick=()=>openPlan(y,+b.dataset.plan));
   if($("#vFind")){$("#vFind").value=vFindText;$("#vFind").oninput=e=>{vFindText=e.target.value;vFilter()};vFilter()}
+  if($("#vTodo"))$("#vTodo").onclick=()=>{vTodoOnly=!vTodoOnly;systemPage(i)};
   if($("#vScan"))$("#vScan").onclick=()=>scanLabel(code=>{const a=y.assets.find(x=>x.ref&&x.ref.toLowerCase()===code.toLowerCase())||y.assets.find(x=>x.ref&&code.toLowerCase().includes(x.ref.toLowerCase()));
     if(!a){say(`${code}: not on this system's list`,5000);return}vFindText=a.ref;$("#vFind").value=a.ref;vFilter();say(`${a.ref} · ${a.device}`)});
-  $("#vBack").onclick=()=>{vFindText="";visitPage()}}
-let vFindText="";
+  $("#vBack").onclick=()=>{vFindText="";vTodoOnly=false;visitPage()}}
+let vFindText="",vTodoOnly=false;
 /* audit, 27 Dec: a device or check whose fault is undone takes its defect with it (asked first), and a defect
    removed puts its device or check back to not done, so the record never contradicts itself */
 function faultDefects(kind,id){return results.defects.filter(d=>kind==="asset"?d.asset===id:d.check===id)}
@@ -132,7 +136,7 @@ async function undoFault(kind,id){const ds=faultDefects(kind,id);if(!ds.length)r
   results.defects=results.defects.filter(d=>!ds.includes(d));return true}
 /* only the devices that match what's typed (or scanned): a reference, a room, a zone */
 function vFilter(){const q=vFindText.trim().toLowerCase();
-  document.querySelectorAll("[data-row]").forEach(el=>el.classList.toggle("hide",!!q&&!el.dataset.text.includes(q)));
+  document.querySelectorAll("[data-row]").forEach(el=>el.classList.toggle("hide",(!!q&&!el.dataset.text.includes(q))||(vTodoOnly&&el.dataset.done==="1")));
   document.querySelectorAll("[data-fl]").forEach(el=>{let n=el.nextElementSibling,any=false;while(n&&n.dataset&&n.dataset.row){if(!n.classList.contains("hide"))any=true;n=n.nextElementSibling}el.classList.toggle("hide",!any)})}
 /* a device's label read with the camera (Android's Chrome reads barcodes and QR codes itself) */
 async function scanLabel(found){let stream=null,stop=false;
@@ -183,7 +187,7 @@ function visitTap(p){const tol=Math.max(22/view.s,10);let best=null,bd=1e9;
   for(const d of vplan.plan.devices){const dd=Math.hypot(d.x-p.x,d.y-p.y);if(dd<bd){bd=dd;best=d}}
   if(!best||bd>tol)return;const a=vplan.sys.assets.find(x=>x.id===best.asset);if(!a)return;
   openSheet(`<div class="big">${esc(a.ref)} · ${esc(a.device)}</div><div class="muted">${esc([a.floor,a.room,a.zone&&"zone "+a.zone].filter(Boolean).join(" · "))}</div>
-    <p><button class="primary go" id="pOkT">Tested OK</button></p><p><button class="primary stop" id="pFault">Fault…</button></p>
+    <p><button class="primary go" id="pOkT">Tested OK</button></p><p><button class="plain stop" id="pFault">Fault…</button></p>
     <p><button class="plain" id="pNot" style="width:100%">Not tested…</button></p>`);
   const wasFault=()=>results.assets[a.id]&&results.assets[a.id].outcome==="fault";
   $("#pOkT").onclick=async()=>{if(wasFault()&&!await undoFault("asset",a.id))return;results.assets[a.id]={id:a.id,ref:a.ref,outcome:"ok",note:"",engineer:engineer(),at:new Date().toISOString()};await vSave();closeSheet();visitDraw()};
@@ -245,11 +249,18 @@ function visitSummary(){const r=results,t=vTotals(job,r),not=Object.values(r.ass
 
 function signSheet(){const sg=results.signature||{};
   openSheet(`<div class="big">Customer's signature</div><div class="muted">The customer signs to say you've been and they've been told what you found. It's a record of the visit, not an approval.</div>
-    ${visitSummary()}
+    <div class="sgSum">${visitSummary()}</div>
     <input id="sgName" type="text" placeholder="Customer's full name" value="${esc(sg.client||"")}" style="margin-top:8px">
     <canvas id="sgPad" width="600" height="220" style="width:100%;height:150px;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;margin-top:8px"></canvas>
     <div class="row" style="margin-top:10px"><button class="plain" id="sgClear">Clear</button><span class="grow"></span><button class="plain" id="sgCancel">Cancel</button><button class="plain" id="sgSave">Save</button></div>`);
-  const pad=$("#sgPad"),g=pad.getContext("2d");let drawing=false,inked=false;g.lineWidth=3;g.lineCap="round";g.strokeStyle="#111";
+  const pad=$("#sgPad");let g=pad.getContext("2d"),drawing=false,inked=false;
+  /* audit, 27 Dec: in landscape the pad was squashed and the ink landed off the finger; the pad now takes the
+     size it is shown at (and again when the phone turns, while nothing is drawn) */
+  const fit=()=>{if(inked)return;const b=pad.getBoundingClientRect(),d=window.devicePixelRatio||1;if(!b.width)return;
+    pad.width=Math.round(b.width*d);pad.height=Math.round(b.height*d);g=pad.getContext("2d");g.lineWidth=3*d;g.lineCap="round";g.strokeStyle="#111"};
+  fit();g.lineWidth=g.lineWidth||3;g.lineCap="round";g.strokeStyle="#111";
+  const turned=()=>setTimeout(fit,250);window.addEventListener("resize",turned);
+  const gone=new MutationObserver(()=>{if(!document.body.contains(pad)){window.removeEventListener("resize",turned);gone.disconnect()}});gone.observe(document.body,{childList:true,subtree:true});
   const at=e=>{const r=pad.getBoundingClientRect();return[(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height]};
   pad.onpointerdown=e=>{drawing=true;const[x,y]=at(e);g.beginPath();g.moveTo(x,y)};
   pad.onpointermove=e=>{if(!drawing)return;const[x,y]=at(e);g.lineTo(x,y);g.stroke();inked=true};
@@ -259,8 +270,19 @@ function signSheet(){const sg=results.signature||{};
     if(!inked){say("The customer signs in the box first");return}
     results.signature={client,at:new Date().toISOString(),image:pad.toDataURL("image/png")};await vSave();closeSheet();visitPage()}}
 
-async function finishVisit(){const r=results,t=vTotals(job,r);
-  if(!r.finished){if(t.d<t.n&&!confirm(`${t.n-t.d} check(s) or device(s) aren't ticked. Finish anyway? (Mark devices you couldn't test as not tested, with the reason.)`))return;
+/* audit, 27 Dec: one page to look over before it goes, instead of a pop-up question */
+function checkSheet(){const r=results,t=vTotals(job,r),left=t.n-t.d,ms=r.measured||{};
+  const items=[[left===0,left?`${left} check${left===1?"":"s"} or device${left===1?"":"s"} not done yet`:"Every check and device done"],
+    [!!r.signature,r.signature?`Signed by ${r.signature.client}`:"Not signed by the customer"],
+    [Object.keys(ms).length>0||!!(r.readings||"").trim(),Object.keys(ms).length||(r.readings||"").trim()?"Readings recorded":"No readings recorded"],
+    [!!(r.summary||"").trim(),(r.summary||"").trim()?"Note for the office written":"No note for the office"]];
+  openSheet(`<div class="big">Check before you send</div><ul class="check" style="padding-left:18px">${items.map(([ok,w])=>`<li class="${ok?"":"no"}">${ok?"✓":"✕"} ${esc(w)}</li>`).join("")}</ul>
+    ${visitSummary()}<div class="muted" style="margin-top:8px">Anything not done: go back and mark it not tested, with the reason, or send it as it is.</div>
+    <p><button class="primary go" id="ckSend">${left?"Send it as it is":"Send to the office"}</button></p><p><button class="plain" id="ckBack" style="width:100%">Go back</button></p>`);
+  $("#ckBack").onclick=closeSheet;$("#ckSend").onclick=()=>{closeSheet();finishVisit(true)}}
+async function finishVisit(checked){const r=results,t=vTotals(job,r);
+  if(!r.finished&&!checked)return checkSheet();
+  if(!r.finished){
     /* review, 26 Dec: a critical defect means the system may be left not fully working: who on site was told, and when */
     if((r.defects||[]).some(d=>d.severity==="critical")&&!r.impaired)return impairedSheet();
     r.finished=true;r.left=new Date().toISOString();if(!r.arrived)r.arrived=r.left;await vSave()}
@@ -276,7 +298,7 @@ function impairedSheet(){
   $("#imSave").onclick=async()=>{const who=$("#imWho").value.trim();if(who.length<2){say("Say who you told");return}
     if(!$("#imOk").checked){say("Tick to say you told them");return}
     results.impaired={told:who,what:$("#imWhat").value.trim(),at:new Date().toISOString(),engineer:engineer()};
-    await vSave();closeSheet();finishVisit()}}
+    await vSave();closeSheet();finishVisit(true)}}
 
 /* the phone sends its whole visit each time it changes: a photo or signature the office already has goes once */
 const sentOnce=(list,r)=>(list||[]).map(x=>x.photo&&(r.photosSent||[]).includes(x.id)?{...x,photo:""}:x);

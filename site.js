@@ -191,7 +191,7 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
   h+=CLOUD?`<label class="plain" for="packIn" style="display:block;text-align:center">Open a job from a file</label><input id="packIn" type="file" class="hide">`:`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
     <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
     ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
-  h+=`<p class="muted" id="version" style="text-align:center;font-size:13px">Version ${SITE_VERSION}</p>`;
+  h+=`<p class="muted" id="version" style="text-align:center;font-size:13px">Version ${SITE_VERSION} · <button class="plain" id="tellOffice" style="min-height:0;padding:4px 8px;font-size:13px">Tell the office something's wrong</button></p>`;
   if(db&&keptSafe===false)h+=`<p class="notice" id="notKept">This phone may clear what's kept on this page if it isn't used for a while. Add it to your home screen (Share, then Add to Home Screen) so your ticks and photos are kept safely until they're sent.</p>`;
   // 21 Dec (the owner: engineers "get straight to business"): once, how to put the page on the home screen
   const standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
@@ -201,6 +201,7 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
   m.innerHTML=h;
   if($("#homeHintOk"))$("#homeHintOk").onclick=()=>{try{localStorage.setItem("mdg-site-home-hint","1")}catch(e){}$("#homeHint").remove()};
   if($("#eng"))$("#eng").onchange=e=>setEngineer(e.target.value.trim());
+  if($("#tellOffice"))$("#tellOffice").onclick=tellOffice;
   if(CLOUD)wireAccount();
   $("#packIn").onchange=e=>e.target.files[0]&&loadPack(e.target.files[0]);
   m.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openJob(b.dataset.open));
@@ -408,7 +409,18 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{})}
 /* 28 Dec: the phone's Back button (Android, and the back swipe) closes the open sheet, then goes up one level,
    the same as the page's own Back; only at the top does it leave the page. Something typed asks first. */
-const SITE_VERSION="v12";
+const SITE_VERSION="v13";
+/* 28 Dec: "Tell the office something's wrong": the version, the kind of phone and the last problem the page met,
+   and nothing else (no names, addresses, readings or photos), shared or put in an email the engineer sends */
+let lastProblem="";
+window.addEventListener("error",e=>{lastProblem=`${(e.message||"error").slice(0,160)} (${new Date().toLocaleString("en-GB")})`});
+window.addEventListener("unhandledrejection",e=>{lastProblem=`${String(e.reason&&e.reason.message||e.reason||"error").slice(0,160)} (${new Date().toLocaleString("en-GB")})`});
+function problemText(){const ua=navigator.userAgent,phone=/iPhone|iPad/.test(ua)?"iPhone or iPad":/Android/.test(ua)?"Android":"computer";
+  const mode=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone?"from the home screen":"in the browser";
+  return `Something's wrong with the site app.\nVersion ${SITE_VERSION}, on ${phone}, ${mode}.\nLast problem: ${lastProblem||"none recorded"}.\nWhat happened: `}
+async function tellOffice(){const text=problemText();
+  if(navigator.share){try{await navigator.share({title:"Site app problem",text});return}catch(e){if(e&&e.name==="AbortError")return}}
+  location.href="mailto:?subject="+encodeURIComponent("Site app problem")+"&body="+encodeURIComponent(text)}
 try{history.replaceState({site:0},"");history.pushState({site:1},"")}catch(e){}
 window.addEventListener("popstate",()=>{const again=()=>{try{history.pushState({site:1},"")}catch(e){}};
   if($("#sheet").classList.contains("open")){

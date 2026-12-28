@@ -217,7 +217,10 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
     await del("jobs",b.dataset.remove);await del("results",b.dataset.remove);await del("keys","job:"+b.dataset.remove);home()});
 }
 function bar(n,f,x){return `<div class="bar" aria-hidden="true"><i style="width:${100*f/n}%;background:var(--go)"></i><i style="width:${100*x/n}%;background:var(--stop)"></i></div>`}
-async function loadPack(file){try{const p=JSON.parse(await file.text());
+async function loadPack(file){try{let p;
+    // 28 Dec (breaking tests): a damaged or wrong file said the parser's words ("Unexpected token...")
+    try{p=JSON.parse(await file.text())}catch(_){throw new Error("It isn't a whole job file: it may not have finished downloading. Ask the office to send it again.")}
+    if(!p||typeof p!=="object"||Array.isArray(p))throw new Error("This is not a job file from "+PRODUCT);
     if(p.format===VISIT)return await loadVisit(p);
     if(p.format!=="mdg-site-pack")throw new Error("This is not a job file from "+PRODUCT);
     if(p.version>1)throw new Error("This job comes from a newer "+PRODUCT+": update this page");

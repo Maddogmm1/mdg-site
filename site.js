@@ -5,7 +5,12 @@
 const PRODUCT=(document.querySelector("meta[name=product]")||{}).content||"MDG";document.title=PRODUCT+" Site";
 document.getElementById("markName").textContent=PRODUCT;
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const REASONS=["Ceiling not ready","No access","Client asked to leave out","Wrong part on site","Other"];
+const REASONS=["Ceiling not ready","No access","Customer asked to leave it out","Wrong part on site","Other"];
+/* 28 Dec (walkthrough): dates and times without the seconds */
+function dt(iso){return iso?new Date(iso).toLocaleString([], {day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}):""}
+/* 28 Dec (walkthrough): the page reopens where the engineer was (the job, and the system on a visit) */
+function remember(v){try{v?localStorage.setItem("mdg-site-open",JSON.stringify(v)):localStorage.removeItem("mdg-site-open")}catch(e){}}
+function remembered(){try{return JSON.parse(localStorage.getItem("mdg-site-open")||"null")}catch(e){return null}}
 let db=null, memory={jobs:{},results:{},keys:{}}, job=null, results=null, floorIdx=-1, view={s:1,x:0,y:0}, mode=null, pending=null;
 
 /* ---------------------------------------------------------------- storage (IndexedDB, else memory) */
@@ -56,15 +61,15 @@ async function sha256hex(b){return Array.from(new Uint8Array(await crypto.subtle
 /* audit, 27 Dec: a cloud call on a weak signal could hang for minutes; now it gives up and says why */
 async function timed(path,opts,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
   try{return await fetch(path,{...opts,signal:c.signal})}
-  catch(e){if(e.name==="AbortError")throw new Error(`no answer in ${Math.round(ms/1000)} seconds (weak signal?)`);
-    throw new Error(navigator.onLine?"couldn't reach the cloud":"no signal")}
+  catch(e){if(e.name==="AbortError")throw new Error(`No answer after ${Math.round(ms/1000)} seconds. The signal may be weak: try again.`);
+    throw new Error(navigator.onLine?"Couldn't reach the office's server. Try again.":"No signal. Try again when you have some.")}
   finally{clearTimeout(t)}}
 async function api(method,path,{body,raw}={}){const a=cget("account"),h={};if(a)h.Authorization="Bearer "+a.token;let data;
   if(body){h["Content-Type"]="application/json";data=JSON.stringify(body)}
   else if(raw){h["Content-Type"]="application/octet-stream";h["X-Content-SHA256"]=await sha256hex(raw);data=raw}
   const r=await timed(path,{method,headers:h,body:data,cache:"no-store"},raw?45000:20000);
   if(r.status===401&&a){cset("account",null);throw new Error("Please sign in again")}
-  if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:`The cloud refused that (${r.status})`)}
+  if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:`The office's server wouldn't accept that (${r.status}). Tell the office.`)}
   return r}
 function phoneId(){let id=cget("phone");if(!id){id="p-"+crypto.randomUUID();cset("phone",id)}return id}
 async function phoneKey(){let k=await get("keys","phone");if(!k){const m=await MDGCrypto.makePhoneKey();k={privateKey:m.privateKey,publicRaw:m.publicRaw,public:m.public};await put("keys","phone",k)}return k}
@@ -75,7 +80,7 @@ function accountCard(){const a=cget("account");
     <input id="code" type="text" inputmode="numeric" placeholder="Two-step code" class="hide" style="margin-top:8px">
     <button class="primary" id="signinBtn" style="margin-top:10px">Sign in</button></div>`;
   const when=cget("synced");
-  return `<div class="card"><div class="row"><div class="grow"><div class="big">${esc(a.name)}</div><div class="muted">${esc(a.org)}${when?" · checked for jobs "+esc(new Date(when).toLocaleTimeString()):""}</div>${cget("phonecheck")?`<div class="muted" id="phonecheck">Phone check: ${esc(cget("phonecheck"))}</div>`:""}${cget("waiting")?`<div id="waiting"><b>Waiting for the office to approve this phone.</b> Read them the phone check above; jobs come once they approve it.</div>`:""}</div>
+  return `<div class="card"><div class="row"><div class="grow"><div class="big">${esc(a.name)}</div><div class="muted">${esc(a.org)}${when?" · checked for jobs "+esc(new Date(when).toLocaleTimeString()):""}</div>${cget("phonecheck")?`<div class="muted" id="phonecheck">Phone code: ${esc(cget("phonecheck"))}</div>`:""}${cget("waiting")?`<div id="waiting"><b>Waiting for the office to approve this phone.</b> Read the phone code above to the office. Jobs arrive once they approve this phone.</div>`:""}</div>
     <button class="plain" id="signout">Sign out</button></div><button class="plain" id="sync" style="width:100%;margin-top:10px">Check for new jobs</button></div>`}
 function wireAccount(){if($("#signinBtn")){$("#signinBtn").onclick=signIn;$("#pw").onkeydown=e=>e.key==="Enter"&&signIn()}
   if($("#signout"))$("#signout").onclick=()=>{if(!confirm("Sign out on this phone? Jobs and ticks stay on it; ticks not yet sent go when you sign in again."))return;cset("account",null);home()};
@@ -86,9 +91,9 @@ async function signIn(){const login=$("#login").value.trim(),pw=$("#pw").value,c
   try{const r=await timed("/v1/auth/sign-in",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
       body:JSON.stringify({login,password:await MDGCrypto.signInKey(pw,login),code,device:"Phone"})},20000);
     if(r.headers.get("X-Signin-Need")==="code"){$("#code").classList.remove("hide");$("#code").focus();throw new Error((await r.json()).detail)}
-    if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:"Sign-in failed")}
+    if(!r.ok){let d="";try{d=(await r.json()).detail}catch(e){}throw new Error(typeof d==="string"&&d?d:"Couldn't sign in. Check the username and password, or ask the office.")}
     const g=await r.json();$("#banner").style.display="none";
-    if((g.user.roles||[]).join()!=="engineer")throw new Error("This page is for engineers' phones. Office staff use the desktop app.");
+    if((g.user.roles||[]).join()!=="engineer")throw new Error(PRODUCT+" Site is for engineers. Office staff use "+PRODUCT+" Office on the computer.");
     cset("account",{token:g.token,name:g.user.name,login:g.user.login,org:g.organisation.name});setEngineer(g.user.name);
     if(g.must_change){choosePassword(pw);return}
     await afterSignIn()}
@@ -122,8 +127,9 @@ async function syncJobs(quiet){if(!CLOUD||!cget("account")||syncing||!navigator.
       if(!await get("results",p.job))await put("results",p.job,isVisit(p)?visitBlank():{format:"mdg-site-results",items:{}});n++}
     for(const j of await all("jobs"))if(j.cloud&&!live.has(j.job)&&!j.cloud.finished){j.cloud.finished=true;await put("jobs",j.job,j)}
     cset("synced",new Date().toISOString());if(n&&!quiet)say(n===1?"A new job from the office":n+" new jobs from the office");
-    await sendAll(true)}
-  catch(e){if(!quiet)say(e.message,6000)}finally{syncing=false}}
+  }
+  catch(e){if(!quiet)say(e.message,6000)}finally{syncing=false}
+  await sendAll(true)}
 async function sendCloud(j,r){const since=r.cloudSent||"";
   if(!r.pending&&isVisit(j)){if(!r.updated||(since&&r.updated<=since))return 0;   /* a visit goes whole, each time it changed */
     const id=crypto.randomUUID();r.pending={id,upto:r.updated,msgs:[],body:visitBody(r,id,j)};await put("results",j.job,r)}
@@ -170,14 +176,15 @@ function showStatus(){const el=$("#status");if(!el)return;
 $("#statusTry").onclick=async()=>{await sendAll(false);showStatus()};
 window.addEventListener("online",()=>showStatus());window.addEventListener("offline",()=>showStatus());
 function unsent(r){if(!r)return 0;if(r.format===VISIT_RESULTS)return r.updated&&(!r.cloudSent||r.updated>r.cloudSent)?1:0;const since=r.cloudSent||"";return itemsOf(r).filter(i=>!since||i.at>since).length+(r.messages||[]).filter(m=>!m.sent).length+(r.handover&&!r.handover.sent?1:0)}
-if(CLOUD){window.addEventListener("online",()=>syncJobs(true));
+/* 28 Dec (walkthrough): back in signal, what was done offline goes even if looking for new jobs fails */
+if(CLOUD){window.addEventListener("online",()=>{sendAll(true);syncJobs(true)});
   document.addEventListener("visibilitychange",()=>document.visibilityState==="visible"&&syncJobs(true));
   setInterval(()=>syncJobs(true),120000)}
 
 /* ---------------------------------------------------------------- screens */
 async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof vplan!=="undefined"){vplan=null;vsys=-1}showPlan(false);$("#back").classList.add("hide");$("#send").classList.add("hide");$("#mark").classList.remove("hide");
   $("#title").textContent="Site";const jobs=await all("jobs");const m=$("#main");
-  let h=CLOUD?accountCard():`<div class="card"><div class="big">Your name</div><div class="muted">Kept with every tick and photo you send.</div>
+  let h=CLOUD?accountCard():`<div class="card"><div class="big">Your name</div><div class="muted">It goes on everything you record.</div>
     <input id="eng" type="text" placeholder="Your name" value="${esc(engineer())}" autocomplete="name"></div>`;
   for(const j of jobs){if(isVisit(j)){h+=visitCard(j,await get("results",j.job));continue}
     const r=await get("results",j.job)||{items:{}};const st={...officeOf(j)};for(const i of itemsOf(r))if(i.kind!=="added")st[i.id]=i;
@@ -189,15 +196,17 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
       <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
   if(CLOUD&&!jobs.length&&cget("account"))h+=`<p class="muted">No jobs sent to this phone yet. They appear here when the office sends one.</p>`;
   h+=CLOUD?`<label class="plain" for="packIn" style="display:block;text-align:center">Open a job from a file</label><input id="packIn" type="file" class="hide">`:`<label class="primary" for="packIn">Open a job from the office</label><input id="packIn" type="file" class="hide">
-    <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>. On an iPhone, save it to Files first, then choose <b>Choose File</b> (not a photo). Your ticks stay on this phone until you press <b>Send results</b>.</p>
+    <p class="muted">The office sends the job as a file ending <b>.mdgsite</b>.${/iPhone|iPad|iPod/.test(navigator.userAgent)?" Save the file to Files first, then choose it here with <b>Choose File</b>.":""} Your work stays on this phone until you send it.</p>
     ${db?"":'<p class="notice">This browser is not keeping data between visits: send results before you close it.</p>'}`;
-  h+=`<p class="muted" id="version" style="text-align:center;font-size:13px">Version ${SITE_VERSION} · <button class="plain" id="tellOffice" style="min-height:0;padding:4px 8px;font-size:13px">Tell the office something's wrong</button></p>`;
-  if(db&&keptSafe===false)h+=`<p class="notice" id="notKept">This phone may clear what's kept on this page if it isn't used for a while. Add it to your home screen (Share, then Add to Home Screen) so your ticks and photos are kept safely until they're sent.</p>`;
-  // 21 Dec (the owner: engineers "get straight to business"): once, how to put the page on the home screen
+  h+=`<p class="muted" id="version" style="text-align:center;font-size:13px">Version ${SITE_VERSION} · <button class="plain" id="tellOffice" style="min-height:0;padding:4px 8px;font-size:13px">Report a problem with this app</button></p>`;
+  // 21 Dec (the owner: engineers "get straight to business"): how to put the page on the home screen. 28 Dec
+  // (walkthrough): one notice, not two, with the steps for this kind of phone; it stays while the phone may
+  // clear the page's data, otherwise it goes once seen
   const standalone=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone;
   let seen="1";try{seen=localStorage.getItem("mdg-site-home-hint")}catch(e){}
-  if(!standalone&&!seen){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
-    h=`<div class="notice" id="homeHint">Put this on your home screen so it opens like an app: ${ios?"tap <b>Share</b>, then <b>Add to Home Screen</b>":"open the browser's <b>⋮</b> menu, then <b>Add to Home screen</b>"}. <button class="plain" id="homeHintOk" style="margin-top:8px">Got it</button></div>`+h}
+  const atRisk=db&&keptSafe===false;
+  if(!standalone&&(!seen||atRisk)){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+    h=`<div class="notice" id="homeHint">Add ${PRODUCT} Site to your home screen: ${ios?"tap <b>Share</b>, then <b>Add to Home Screen</b>":"open the browser's <b>⋮</b> menu, then <b>Add to Home screen</b>"}. It then opens like an app and keeps your work safely until it's sent.${atRisk?"":'<p style="margin:8px 0 0"><button class="plain" id="homeHintOk">Got it</button></p>'}</div>`+h}
   m.innerHTML=h;
   if($("#homeHintOk"))$("#homeHintOk").onclick=()=>{try{localStorage.setItem("mdg-site-home-hint","1")}catch(e){}$("#homeHint").remove()};
   if($("#eng"))$("#eng").onchange=e=>setEngineer(e.target.value.trim());
@@ -219,18 +228,26 @@ async function home(){job=null;floorIdx=-1;closeSheet();showStatus();if(typeof v
 function bar(n,f,x){return `<div class="bar" aria-hidden="true"><i style="width:${100*f/n}%;background:var(--go)"></i><i style="width:${100*x/n}%;background:var(--stop)"></i></div>`}
 async function loadPack(file){try{let p;
     // 28 Dec (breaking tests): a damaged or wrong file said the parser's words ("Unexpected token...")
-    try{p=JSON.parse(await file.text())}catch(_){throw new Error("It isn't a whole job file: it may not have finished downloading. Ask the office to send it again.")}
-    if(!p||typeof p!=="object"||Array.isArray(p))throw new Error("This is not a job file from "+PRODUCT);
+    // 28 Dec (walkthrough): a photo or PDF chosen by mistake said the download was to blame
+    const NOT_JOB="That isn't a job file. Job files end .mdgsite: look in Files or Downloads.";
+    try{p=JSON.parse(await file.text())}catch(_){throw new Error(/\.mdgsite$/i.test(file.name||"")?"It isn't a whole job file: it may not have finished downloading. Ask the office to send it again.":NOT_JOB)}
+    if(!p||typeof p!=="object"||Array.isArray(p))throw new Error(NOT_JOB);
     if(p.format===VISIT)return await loadVisit(p);
-    if(p.format!=="mdg-site-pack")throw new Error("This is not a job file from "+PRODUCT);
-    if(p.version>1)throw new Error("This job comes from a newer "+PRODUCT+": update this page");
+    if(p.format!=="mdg-site-pack")throw new Error(NOT_JOB);
+    if(p.version>1)throw new Error(NEWER);
     await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,{format:"mdg-site-results",items:{}});
     say(`${p.project}: ${p.devices} devices on ${p.floors.length} floor plans`);openJob(p.job)}
-  catch(e){alert("That file could not be opened. "+e.message)}}
-async function openJob(id){job=await get("jobs",id);setTimeout(showStatus,0);
-  if(isVisit(job)){results=await get("results",id)||visitBlank();if(!engineer()){const n=prompt("Your name (kept with everything you send):","");if(n)setEngineer(n.trim())}return visitPage()}
+  catch(e){openSheet(`<div class="big">That file couldn't be opened</div><p>${esc(e.message)}</p><p><button class="primary" id="fileOk">OK</button></p>`);$("#fileOk").onclick=closeSheet}}
+const NEWER="This job needs a newer version of "+PRODUCT+" Site. Close it, open it again with signal, then try the file again.";
+/* 28 Dec (walkthrough): a job isn't opened without the engineer's name: the app's own sheet, not the browser's
+   prompt (which could be cancelled, leaving results with nobody's name on them) */
+function askName(then){openSheet(`<div class="big">Your name</div><div class="muted">It goes on everything you record.</div>
+    <input id="nmIn" type="text" autocomplete="name" placeholder="Your name" style="margin-top:8px"><p><button class="primary" id="nmOk">Save</button></p>`);
+  $("#nmOk").onclick=()=>{const n=$("#nmIn").value.trim();if(n.length<2){say("Type your name");return}setEngineer(n);if($("#eng"))$("#eng").value=n;closeSheet();then()}}
+async function openJob(id,sys){if(!engineer())return askName(()=>openJob(id,sys));
+  job=await get("jobs",id);if(!job)return home();setTimeout(showStatus,0);remember({job:id});
+  if(isVisit(job)){results=await get("results",id)||visitBlank();return sys>=0&&job.systems[sys]?systemPage(sys):visitPage()}
   office=officeOf(job);results=await get("results",id)||{format:"mdg-site-results",items:{}};
-  if(!engineer()){const n=prompt("Your name (kept with every tick you send):","");if(n)setEngineer(n.trim())}
   floors()}
 function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");$("#send").classList.remove("hide");$("#title").textContent=job.project;
   let h=`<div class="muted" style="margin-bottom:10px">${[job.site,"design revision "+job.revision].filter(Boolean).map(esc).join(" · ")}</div><div class="list">`;
@@ -239,7 +256,7 @@ function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide"
   const added=itemsOf(results).filter(i=>i.kind==="added").length;
   h+=`</div>${added?`<p class="muted">${added} device(s) added that were not on the design: the office decides on them.</p>`:""}`;
   const ho=results.handover;
-  h+=`<button class="jobnotes" id="handoverBtn"><div class="row"><div class="grow"><div class="big">Client's signature</div><div class="muted">${ho?`Signed by ${esc(ho.client)} ${esc(new Date(ho.at).toLocaleString())}${ho.sent?" · sent":" · not sent yet"}`:"For the handover: the client signs to say they've received it"}</div></div><span aria-hidden="true">›</span></div></button>`;
+  h+=`<button class="jobnotes" id="handoverBtn"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${ho?`Signed by ${esc(ho.client)} ${esc(dt(ho.at))}${ho.sent?" · sent":" · not sent yet"}`:"For the handover: the customer signs to say they've received it"}</div></div><span aria-hidden="true">›</span></div></button>`;
   if(job.notes_enabled){const n=(job.messages||[]).length+(results.messages||[]).length;
     h=`<button class="jobnotes" id="notesBtn"><div class="row"><div class="grow"><div class="big">Job notes</div><div class="muted">${n?`${n} note${n===1?"":"s"}`:"None yet"} · from the office and from site</div></div><span aria-hidden="true">›</span></div></button>`+h}
   $("#main").innerHTML=h;$("#main").querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>floor(+b.dataset.f));
@@ -250,9 +267,9 @@ function floors(){floorIdx=-1;showPlan(false);$("#back").classList.remove("hide"
 /* At handover the client signs on the phone to say they've received the system and its handover. It goes back
    with the ticks, and the office's app puts it in the handover pack. It records receipt: it approves nothing. */
 function handoverSheet(){const ho=results.handover||{};
-  openSheet(`<div class="big">Client's signature</div>
-    <div class="muted">The client signs to say they've received the system and its handover today. It's a record of receipt, not an approval of the work.</div>
-    <input id="hoName" type="text" placeholder="Client's full name" value="${esc(ho.client||"")}" style="margin-top:8px">
+  openSheet(`<div class="big">Customer's signature</div>
+    <div class="muted">The customer signs to confirm they've received the system and its handover today. It isn't approval of the work.</div>
+    <input id="hoName" type="text" placeholder="Customer's full name" value="${esc(ho.client||"")}" style="margin-top:8px">
     <input id="hoRole" type="text" placeholder="Their role or company (optional)" value="${esc(ho.role||"")}" style="margin-top:8px">
     <div class="muted" style="margin-top:8px">Sign in the box with a finger:</div>
     <canvas id="hoPad" width="600" height="220" style="width:100%;height:150px;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none"></canvas>
@@ -266,8 +283,8 @@ function handoverSheet(){const ho=results.handover||{};
   $("#hoClear").onclick=()=>{g.clearRect(0,0,pad.width,pad.height);inked=false};
   $("#hoCancel").onclick=closeSheet;
   $("#hoSave").onclick=async()=>{const client=$("#hoName").value.trim();
-    if(client.length<2){say("Type the client's full name");return}
-    if(!inked){say("The client signs in the box first");return}
+    if(client.length<2){say("Type the customer's full name");return}
+    if(!inked){say("The customer signs in the box first");return}
     results.handover={client,role:$("#hoRole").value.trim(),at:new Date().toISOString(),engineer:engineer(),signature:pad.toDataURL("image/png")};
     await save();closeSheet();say("Signature kept: it goes with your results");floors()}}
 
@@ -276,12 +293,12 @@ function handoverSheet(){const ho=results.handover||{};
    or deleted once sent: a correction is a new note. */
 function notesSheet(){const mine=(results.messages||[]).map(m=>({...m,mine:true})),all=[...(job.messages||[]),...mine].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   let photo="";
-  openSheet(`<div class="big">Job notes</div><div class="muted">Your notes go to the office when you press Send results.</div>
+  openSheet(`<div class="big">Job notes</div><div class="muted">Your notes go to the office with your results.</div>
     <textarea id="msg" placeholder="Write a note for the office"></textarea>
     <input id="msgDev" placeholder="About a device (optional), e.g. SD-014" style="width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:8px">
     <div class="row" style="margin-top:10px"><button class="plain" id="msgPhoto">Add a photo</button><span class="grow"></span><button class="plain" id="msgAdd">Add the note</button></div>
     <div id="msgList" style="margin-top:12px">${all.length?all.map(m=>`<div style="border-top:1px solid var(--line);padding:10px 0">
-      <div class="muted">${esc(new Date(m.at).toLocaleString())} · ${esc(m.by||"")} ${m.mine?(m.sent?"(sent)":"(not sent yet)"):m.source==="site"?"(site)":"(office)"}${m.device?" · "+esc(m.device):""}</div>
+      <div class="muted">${esc(dt(m.at))} · ${esc(m.by||"")} ${m.mine?(m.sent?"(sent)":"(not sent yet)"):m.source==="site"?"(site)":"(office)"}${m.device?" · "+esc(m.device):""}</div>
       <div>${esc(m.text)}</div>${m.photo?`<img class="photo" src="${m.photo}" alt="Photo with the note">`:""}</div>`).join(""):`<p class="muted">No notes yet.</p>`}</div>
     <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="close">Done</button></div>`);
   $("#msgPhoto").onclick=()=>takePhoto(ph=>{photo=ph;$("#msgPhoto").textContent="Photo added ✓"});
@@ -346,14 +363,17 @@ function deviceSheet(d){const f=job.floors[floorIdx],mine=results.items[d.id],it
     <span class="state s-${st}">${{todo:"To do",fitted:"Fitted",not_fitted:"Not fitted"}[st]}</span></div>
     ${it&&it.photo?`<img class="photo" src="${it.photo}" alt="Photo of ${esc(d.ref)}">`:""}
     ${it&&it.reason?`<p>Reason: ${esc(it.reason)}</p>`:""}
-    ${it?`<p class="muted">${esc(it.engineer||"")} · ${new Date(it.at).toLocaleString()}${mine?"":" · already with the office"}</p>`:""}
-    <p><button class="primary go" id="fit">${mine&&st==="fitted"?"Retake the photo":"Fitted: take a photo"}</button></p>
+    ${it?`<p class="muted">${esc(it.engineer||"")} · ${esc(dt(it.at))}${mine?"":" · already with the office"}</p>`:""}
+    <p><button class="primary go" id="fitNow">Fitted</button></p>
+    <p><button class="plain" id="fit" style="width:100%">${mine&&st==="fitted"&&mine.photo?"Retake the photo":"Fitted, with a photo"}</button></p>
     <p><button class="plain stop" id="nofit">Not fitted…</button></p>
     ${mine&&st==="fitted"?`<p><button class="plain" id="mv" style="width:100%">Fitted somewhere else: mark the place</button></p>`:""}
     <textarea id="note" placeholder="Note (optional)">${esc(mine?mine.note:"")}</textarea>
     <div class="row" style="margin-top:10px">${mine?`<button class="plain" id="clear">Undo</button>`:""}<span class="grow"></span><button class="plain" id="close">Done</button></div>`);
   const note=()=>$("#note").value.trim();
   $("#fit").onclick=()=>takePhoto(async ph=>{await record(d,f,"fitted",{photo:ph,note:note()});closeSheet();draw();say(`${d.ref} fitted`)});
+  /* 28 Dec (walkthrough): a photo for every device meant 65 photos up a ladder; it's offered, not forced */
+  $("#fitNow").onclick=async()=>{await record(d,f,"fitted",{photo:(mine&&mine.photo)||"",note:note()});closeSheet();draw();say(`${d.ref} fitted`)};
   $("#nofit").onclick=()=>reasonSheet(d,f,note());
   if($("#mv"))$("#mv").onclick=()=>{pending=d;mode="move";closeSheet();say("Tap where it was fitted",4000)};
   if($("#clear"))$("#clear").onclick=async()=>{delete results.items[d.id];await save();closeSheet();draw()};
@@ -364,7 +384,7 @@ function reasonSheet(d,f,note){let pick="";openSheet(`<div class="big">${esc(d.r
   $("#ok").onclick=async()=>{const more=$("#why").value.trim();if(!pick||(pick==="Other"&&!more)){say("Choose a reason"+(pick==="Other"?" and say what":""));return}
     await record(d,f,"not_fitted",{reason:pick+(more&&pick!=="Other"?`: ${more}`:pick==="Other"?`: ${more}`:""),note:more});closeSheet();draw();say(`${d.ref} not fitted`)}}
 function addSheet(p){const f=job.floors[floorIdx],types=[...new Set(job.floors.flatMap(x=>x.devices.map(d=>d.type_name)))];let pick=types[0]||"Device";
-  openSheet(`<div class="big">A device not on the design</div><div class="muted">It is sent to the office to decide; the design does not change.</div>
+  openSheet(`<div class="big">A device not on the design</div><div class="muted">The office decides what to do with it. The design isn't changed from here.</div>
     <div class="chips">${types.map((t,i)=>`<button class="chip${i?"":" on"}" data-t="${esc(t)}">${esc(t)}</button>`).join("")}</div>
     <textarea id="why" placeholder="Why was it added? (needed)"></textarea><p><button class="primary" id="ok">Take a photo and add it</button></p>`);
   $("#sheet").querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{pick=b.dataset.t;$("#sheet").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",c===b))});
@@ -391,9 +411,9 @@ async function send(){
   const name=`${job.project.replace(/[^\w\- ]+/g,"").slice(0,40)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
   const file=new File([JSON.stringify(out)],name,{type:"application/json"});
   const sent=()=>{results.sent=out.sent_at;for(const m of messages)m.sent=true;if(results.handover)results.handover.sent=true};
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site results: ${job.project}`});sent();await save();say("Sent");return}}catch(e){if(e.name==="AbortError")return}
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site results: ${job.project}`});sent();await save();say("Shared. Check the office has it.",4000);return}}catch(e){if(e.name==="AbortError")return}
   const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
-  sent();await save();say("Saved to Downloads: send that file to the office",5000)}
+  sent();await save();say("Saved to Downloads. Email or message that file to the office.",5000)}
 
 $("#back").onclick=()=>isVisit(job)?(vplan?closePlan():vsys>=0?visitPage():home()):floorIdx>=0?floors():home();
 $("#send").onclick=send;
@@ -412,7 +432,7 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{})}
 /* 28 Dec: the phone's Back button (Android, and the back swipe) closes the open sheet, then goes up one level,
    the same as the page's own Back; only at the top does it leave the page. Something typed asks first. */
-const SITE_VERSION="v13";
+const SITE_VERSION="15";
 /* 28 Dec: "Tell the office something's wrong": the version, the kind of phone and the last problem the page met,
    and nothing else (no names, addresses, readings or photos), shared or put in an email the engineer sends */
 let lastProblem="";
@@ -435,4 +455,6 @@ window.addEventListener("popstate",()=>{const again=()=>{try{history.pushState({
    unused otherwise); the home screen says whether it is kept safely */
 let keptSafe=null;
 async function askToKeep(){try{if(navigator.storage&&navigator.storage.persist){keptSafe=await navigator.storage.persisted()||await navigator.storage.persist()}}catch(e){keptSafe=null}}
-openDb().then(async()=>{await askToKeep();await home();if(CLOUD&&cget("account"))syncJobs(true).then(()=>!job&&home())});
+openDb().then(async()=>{await askToKeep();await home();const was=remembered();
+  if(was&&was.job){const j=await get("jobs",was.job),r=j&&await get("results",was.job);if(j&&!(r&&r.finished))await openJob(was.job,was.sys)}
+  if(CLOUD&&cget("account"))syncJobs(true).then(()=>!job&&home())});

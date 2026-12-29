@@ -26,6 +26,9 @@ function visitBlank(){return {format:VISIT_RESULTS,items:{},checks:{},assets:{},
 function vCounts(r,s){const a=s.assets.filter(x=>r.assets[x.id]).length,c=s.checks.filter(x=>r.checks[x.id]).length;return{a,c,all:a===s.assets.length&&c===s.checks.length}}
 function vTotals(j,r){let n=0,d=0;const dev=isService(j);for(const s of j.systems){const c=vCounts(r,s);n+=s.checks.length+(dev?s.assets.length:0);d+=c.c+(dev?c.a:0)}return{n,d}}
 async function vSave(){if(!isVisit(job))return;results.updated=new Date().toISOString();await put("results",job.job,results);sendSoon();showStatus()}
+/* 29 Dec: anything recorded yet? "Couldn't get in" is only offered while there's nothing */
+const vWork=r=>!!(Object.keys(r.assets||{}).length||Object.keys(r.checks||{}).length||(r.defects||[]).length||(r.parts||[]).length||(r.extra||[]).length||(r.declined||[]).length||r.signature);
+const WHY_SHUT=["Nobody there","No keys or code","Area locked or in use","Customer sent us away","Other"];
 function when(iso){return iso?new Date(iso).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):""}
 
 function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
@@ -59,7 +62,8 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
     ${addr?`<div style="margin-top:6px"><a href="https://maps.google.com/?q=${encodeURIComponent(addr)}" target="_blank" rel="noopener">${esc(addr)}</a></div>`:""}
     ${s.contact||s.phone?`<div>${esc(s.contact)} ${s.phone?`<a href="tel:${esc(s.phone.replace(/\s+/g,""))}">${esc(s.phone)}</a>`:""}</div>`:""}
     ${s.access?`<p class="notice" style="margin-top:8px">Access: ${esc(s.access)}</p>`:""}
-    <p><button class="${r.arrived?"plain":"primary"}" id="vArrive" style="width:100%">${r.arrived?"On site since "+when(r.arrived):"Arrived on site"}</button></p></div><div class="list">`;
+    <p><button class="${r.arrived?"plain":"primary"}" id="vArrive" style="width:100%">${r.arrived?"On site since "+when(r.arrived):"Arrived on site"}</button></p>
+    ${r.no_access?`<p class="notice" id="vShut">Couldn't get in: ${esc(r.no_access.why)}${r.no_access.note?". "+esc(r.no_access.note):""}. The office books it again.</p><p><button class="plain" id="vGotIn" style="width:100%">We got in after all</button></p>`:!r.finished&&!vWork(r)?`<p><button class="plain" id="vNoAccess" style="width:100%">Couldn't get in</button></p>`:""}</div><div class="list">`;
   job.systems.forEach((y,i)=>{const c=vCounts(r,y);const parts=[];if(y.checks.length)parts.push(`${c.c} of ${y.checks.length} checks`);if(y.assets.length&&isService(job))parts.push(`${c.a} of ${y.assets.length} devices`);
     h+=`<button class="floor" data-sys="${i}"><div class="row"><div class="grow"><div class="big">${esc(y.name)}${y.building?" · "+esc(y.building):""}</div>
       <div class="muted">${esc(parts.join(" · ")||(y.assets.length?`${y.assets.length} devices on the register`:"")||y.detail||"Nothing to tick: note anything below")}</div></div><span aria-hidden="true">${c.all&&parts.length?"✓":"›"}</span></div>${parts.length?bar(y.checks.length+(isService(job)?y.assets.length:0),c.c+(isService(job)?c.a:0),0):""}</button>`});
@@ -87,6 +91,8 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
     <p class="muted">${job.cloud?(job.cloud.finished?"Finished by the office.":unsent(r)?"Not sent yet: it goes by itself when there's signal.":r.sent?"All sent to the office.":"Goes to the office by itself as you work, whenever there's signal."):r.sent?"Last shared "+esc(dt(r.sent))+". Keep the job on this phone until the office says they have it.":"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
   $("#main").innerHTML=h;
   $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
+  if($("#vNoAccess"))$("#vNoAccess").onclick=noAccessSheet;
+  if($("#vGotIn"))$("#vGotIn").onclick=async()=>{delete r.no_access;r.finished=false;r.left="";await vSave();visitPage()};
   $("#main").querySelectorAll("[data-sys]").forEach(b=>b.onclick=()=>systemPage(+b.dataset.sys));
   $("#main").querySelectorAll("[data-deld]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this defect?"))return;const d=r.defects.splice(+b.dataset.deld,1)[0];
     /* audit, 27 Dec: its device or check isn't left on fault with no defect behind it */
@@ -371,6 +377,19 @@ async function finishVisit(checked){const r=results,t=vTotals(job,r);
     r.finished=true;r.left=new Date().toISOString();if(!r.arrived)r.arrived=r.left;await vSave()}
   await sendVisit()}
 
+/* 29 Dec: went and couldn't get in: why, then straight to the office, which books it again */
+function noAccessSheet(){let why="";
+  openSheet(`<div class="big">Couldn't get in</div><div class="muted">The office is told now and books it again.</div>
+    <div class="chips">${WHY_SHUT.map(t=>`<button class="chip" data-w="${esc(t)}">${esc(t)}</button>`).join("")}</div>
+    <textarea id="naNote" placeholder="Who you rang, what you tried, anything for next time (needed for Other)" style="margin-top:8px"></textarea>
+    <div class="row" style="margin-top:10px"><span class="grow"></span><button class="plain" id="naCancel">Cancel</button><button class="plain" id="naSend">Tell the office</button></div>`);
+  $("#sheet").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>{why=c.dataset.w;$("#sheet").querySelectorAll(".chip").forEach(x=>x.classList.toggle("on",x===c))});
+  $("#naCancel").onclick=closeSheet;
+  $("#naSend").onclick=async()=>{const note=$("#naNote").value.trim();
+    if(!why||(why==="Other"&&!note)){say("Choose why"+(why==="Other"?" and say what":""));return}
+    const now=new Date().toISOString(),r=results;r.no_access={why,note,at:now,engineer:engineer()};
+    if(!r.arrived)r.arrived=now;r.left=now;r.finished=true;await vSave();closeSheet();visitPage();await sendVisit()}}
+
 function impairedSheet(){
   openSheet(`<div class="big">System left not fully working</div><div class="muted">There's a critical defect, so the system may not work as it should. Record who on site you told, before you leave.</div>
     <input id="imWho" type="text" placeholder="Who you told (name and role)" style="margin-top:8px">
@@ -386,8 +405,10 @@ function impairedSheet(){
 /* the phone sends its whole visit each time it changes: a photo or signature the office already has goes once */
 const sentOnce=(list,r)=>(list||[]).map(x=>x.photo&&(r.photosSent||[]).includes(x.id)?{...x,photo:""}:x);
 function visitBody(r,id,j){return {format:VISIT_RESULTS,version:1,id,job:(j||job).job,engineer:engineer(),
-    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:sentOnce(r.defects,r),declined:r.declined||[],parts:r.parts||[],extra:sentOnce(r.extra,r),readings:r.readings,measured:r.measured||{},measured_sys:r.measured_sys||{},nosign:r.nosign||null,summary:r.summary,impaired:r.impaired||null,
-    arrived:r.arrived,left:r.left,finished:!!r.finished,...(r.signature&&r.signatureSent!==r.signature.at?{signature:r.signature}:{})}}
+    sent_at:new Date().toISOString(),checks:Object.values(r.checks),assets:Object.values(r.assets),defects:sentOnce(r.defects,r),declined:r.declined||[],parts:r.parts||[],extra:sentOnce(r.extra,r),readings:r.readings,measured:r.measured||{},measured_sys:r.measured_sys||{},nosign:r.nosign||null,
+    /* an office app from before 29 Dec reads it as a note and leaves the job as it is, never as finished */
+    ...(r.no_access?{no_access:r.no_access}:{}),summary:r.no_access?`Couldn't get in: ${r.no_access.why}${r.no_access.note?". "+r.no_access.note:""}`:r.summary,impaired:r.impaired||null,
+    arrived:r.arrived,left:r.left,finished:!!r.finished&&!r.no_access,...(r.signature&&r.signatureSent!==r.signature.at?{signature:r.signature}:{})}}
 /* once a set has reached the office: its photos and signature needn't go again */
 function visitSent(r,body){r.photosSent=[...new Set([...(r.photosSent||[]),...[...(body.defects||[]),...(body.extra||[])].filter(x=>x.photo).map(x=>x.id)])];
   if(body.signature)r.signatureSent=body.signature.at}

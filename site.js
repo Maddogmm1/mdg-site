@@ -81,7 +81,7 @@ function pwBox(id,words,auto){return `<div class="row" style="margin-top:8px"><i
 function wireShow(){document.querySelectorAll("[data-show]").forEach(b=>b.onclick=()=>{const i=$("#"+b.dataset.show),on=i.type==="password";i.type=on?"text":"password";b.textContent=on?"Hide":"Show"})}
 function linkName(){try{const n=decodeURIComponent(location.hash.slice(1));return /^[\w.@+\-]{2,120}$/.test(n)?n:""}catch(e){return ""}}
 function accountCard(){const a=cget("account");
-  if(!a)return `<div class="card" id="signin"><div class="big">Sign in</div><div class="muted">With the username and password your manager gave you. You'll be asked again about once a month.</div>
+  if(!a)return `<div class="card" id="signin"><div class="big">Sign in</div><div class="muted">With the username and password your manager gave you. You stay signed in while you use it at least once a month.</div>
     <input id="login" type="text" placeholder="Username" autocomplete="username" autocapitalize="none" value="${esc(linkName())}" style="margin-top:8px">
     ${pwBox("pw","Password","current-password")}
     <input id="code" type="text" inputmode="numeric" placeholder="Two-step code" class="hide" style="margin-top:8px">
@@ -467,7 +467,7 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{})}
 /* 28 Dec: the phone's Back button (Android, and the back swipe) closes the open sheet, then goes up one level,
    the same as the page's own Back; only at the top does it leave the page. Something typed asks first. */
-const SITE_VERSION="18";     /* the same number as sw.js (a test checks) */
+const SITE_VERSION="19";     /* the same number as sw.js (a test checks) */
 /* 28 Dec: "Tell the office something's wrong": the version, the kind of phone and the last problem the page met,
    and nothing else (no names, addresses, readings or photos), shared or put in an email the engineer sends */
 let lastProblem="";

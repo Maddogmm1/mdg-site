@@ -36,7 +36,7 @@ function visitCard(j,r){r=r||visitBlank();const t=vTotals(j,r);
     <div class="muted">${[j.kind_name,j.customer,j.starts_at?new Date(j.starts_at).toLocaleString([], {weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"",
       r.finished?(j.cloud?(unsent(r)?"finished, not sent yet":"finished and sent"):r.sent?"finished, shared (check the office has it)":"finished, not shared yet"):t.n?`${t.d} of ${t.n} done`:""].filter(Boolean).map(esc).join(" · ")}</div></div>
     <button class="plain" data-open="${esc(j.job)}">Open</button></div>${t.n?bar(t.n,t.d,0):""}
-    <div class="row" style="margin-top:10px"><button class="plain" data-remove="${esc(j.job)}">Remove from this phone</button></div></div>`}
+    ${removeLink(j)}</div>`}
 
 async function loadVisit(p){if(p.version>1)throw new Error(NEWER);
   /* 28 Dec (walkthrough): the same office job sent again (a new time, a lost file) made a second, blank card;
@@ -87,8 +87,8 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
     ${(r.readings||"").trim()?`<textarea id="vRead" placeholder="Other readings">${esc(r.readings)}</textarea>`:""}<textarea id="vSum" placeholder="${isService(job)?"Note for the office":"What you found and what you did"}" style="margin-top:8px">${esc(r.summary)}</textarea></div>
     <button class="jobnotes" id="vSign"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${r.signature?`Signed by ${esc(r.signature.client)} at ${when(r.signature.at)}`:r.nosign?`Not signed: ${esc(r.nosign.why)}`:"The customer signs to confirm the visit and what was found"}</div></div><span aria-hidden="true">›</span></div></button>
     <p><button class="primary go" id="vFinish">${r.finished&&(r.sent||r.cloudSent)?"Send to the office again":"Finished: send to the office"}</button></p>
-    ${job.cloud&&!job.cloud.finished&&!cget("account")&&r.finished?`<p><button class="plain" id="vFile" style="width:100%">Send as a file instead</button></p>`:""}
-    <p class="muted">${job.cloud?(job.cloud.finished?"Finished by the office.":unsent(r)?"Not sent yet: it goes by itself when there's signal.":r.sent?"All sent to the office.":"Goes to the office by itself as you work, whenever there's signal."):r.sent?"Last shared "+esc(dt(r.sent))+". Keep the job on this phone until the office says they have it.":"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
+    ${job.cloud&&((job.cloud.refused&&unsent(r))||(!cget("account")&&r.finished))?`<p><button class="plain" id="vFile" style="width:100%">Send as a file instead</button></p>`:""}
+    <p class="muted">${job.cloud?(!unsent(r)&&job.cloud.finished?"Finished by the office.":job.cloud.refused?(r.shared?"Shared as a file. Check the office has it.":REFUSED):unsent(r)&&!cget("account")?"Not sent: you're signed out. Go Back and sign in"+(r.finished?", or use Send as a file instead.":"."):unsent(r)?"Not sent yet: it goes by itself when there's signal.":r.sent?"All sent to the office.":"Goes to the office by itself as you work, whenever there's signal."):r.sent?"Last shared "+esc(dt(r.sent))+". Keep the job on this phone until the office says they have it.":"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
   $("#main").innerHTML=h;
   $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
   if($("#vNoAccess"))$("#vNoAccess").onclick=noAccessSheet;
@@ -224,17 +224,17 @@ function defectSheet(pre){pre=pre||{};let sev="",sysId=pre.system?pre.system.id:
 
 /* a system's floor plan: every device where it is, coloured as ticked; a tap ticks it */
 function openPlan(y,k){const p=y.plans[k];vplan={sys:y,plan:p};$("#title").textContent=p.name;showPlan(true);
-  $("#tools").classList.add("hide");$("#legend").innerHTML='● to test <b style="color:var(--go)">✓ OK</b> <b style="color:var(--stop)">✕ fault</b> <b style="color:var(--todo)">– not tested</b>';
+  $("#tools").classList.add("hide");$("#legend").innerHTML='● to test <b style="color:var(--go)">✓ OK</b> <b style="color:var(--stop)">✕ fault</b> <b style="color:var(--todo)">– not tested</b><div class="muted">'+MARKS+"</div>";
   const img=$("#img");img.onload=()=>{const W=img.naturalWidth,H=img.naturalHeight,pl=$("#plan");
     $("#pins").setAttribute("width",W);$("#pins").setAttribute("height",H);
     const s=Math.min(pl.clientWidth/W,pl.clientHeight/H);view={s,x:(pl.clientWidth-W*s)/2,y:(pl.clientHeight-H*s)/2};apply()};
   img.src=p.image}
-function closePlan(){const y=vplan.sys;vplan=null;showPlan(false);$("#legend").innerHTML='● to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b>';systemPage(job.systems.indexOf(y))}
+function closePlan(){const y=vplan.sys;vplan=null;showPlan(false);$("#legend").innerHTML='● to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b><div class="muted">'+MARKS+"</div>";systemPage(job.systems.indexOf(y))}
 function visitDraw(){if(!vplan||!isVisit(job))return;const r=Math.max(7,13/view.s),sw=Math.max(1,2/view.s),fs=Math.max(8,12/view.s);let s="";
   for(const d of vplan.plan.devices){const a=vplan.sys.assets.find(x=>x.id===d.asset);if(!a)continue;const v=results.assets[a.id],o=v?v.outcome:"";
     const c={ok:"#1B7F3B",fault:"#B42318",not_tested:"#475467"}[o]||"#475467";
     s+=`<g data-asset="${esc(a.id)}"><circle cx="${d.x}" cy="${d.y}" r="${r}" fill="${o?c:"#fff"}" stroke="${c}" stroke-width="${sw*1.6}"/>
-      <text x="${d.x}" y="${d.y+fs*.36}" font-size="${fs}" text-anchor="middle" fill="#fff" font-weight="700">${o==="ok"?"✓":o==="fault"?"✕":o?"–":""}</text>
+      <text x="${d.x}" y="${d.y+fs*.36}" font-size="${fs}" text-anchor="middle" fill="${o?"#fff":c}" font-weight="700">${o==="ok"?"✓":o==="fault"?"✕":o?"–":mark(a.device)}</text>
       ${view.s>0.45?`<text x="${d.x+r+2}" y="${d.y-r}" font-size="${fs}" fill="#1F2A37" stroke="#fff" stroke-width="${sw*2}" paint-order="stroke">${esc(a.ref)}</text>`:""}</g>`}
   $("#pins").innerHTML=s}
 function visitTap(p){const tol=Math.max(22/view.s,10);let best=null,bd=1e9;
@@ -414,14 +414,15 @@ function visitSent(r,body){r.photosSent=[...new Set([...(r.photosSent||[]),...[.
   if(body.signature)r.signatureSent=body.signature.at}
 async function sendVisit(asFile){const r=results;
   /* QA, 29 Dec: a cloud job can also go as a file (a contractor past their last day can't sign in again) */
-  if(job.cloud&&!asFile){if(job.cloud.finished){say("The office has finished this job already.",6000);return}
-    if(!cget("account")){say("Sign in first (Back, then Sign in), or use Send as a file instead: everything is kept on this phone",7000);return}
+  if(job.cloud&&!asFile){if(job.cloud.refused){say(REFUSED,9000);visitPage();return}
+    if(!cget("account")){say("Sign in first (Back, then Sign in), or use Send as a file instead: everything is kept on this phone",7000);visitPage();return}
     try{const n=await sendCloud(job,r);say(n?"Sent to the office":"Everything is sent already");visitPage()}
-    catch(e){const out=!cget("account");say(out?"Not sent: "+e.message+". Kept on this phone: sign in again, or Send as a file instead.":"Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",7000);if(out)visitPage()}return}
+    catch(e){if(/No such job/.test(e.message)){await closed(job,true);say(REFUSED,9000);visitPage();return}
+      const out=!cget("account");say(out?"Not sent: "+e.message+". Kept on this phone: sign in again, or Send as a file instead.":"Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",7000);if(out)visitPage()}return}
   const out=visitBody(r,crypto.randomUUID?crypto.randomUUID():"r"+Date.now());out.number=job.number;
   const name=`${job.number} ${job.site.name.replace(/[^\w\- ]+/g,"").slice(0,30)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${out.sent_at.slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
   const file=new File([JSON.stringify(out)],name,{type:"application/json"});
-  const done=async()=>{r.sent=out.sent_at;await vSave();visitPage()};
+  const done=async()=>{r.sent=r.shared=out.sent_at;await vSave();visitPage()};
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:`${PRODUCT} Site: ${job.number}`});await done();say("Shared. Check the office has it.",4000);return}}catch(e){if(e.name==="AbortError")return}
   const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
   await done();say("Saved to Downloads. Email or message that file to the office.",5000)}

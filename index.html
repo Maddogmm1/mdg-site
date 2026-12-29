@@ -62,6 +62,11 @@ button.jobnotes{width:100%;text-align:left;background:#fff;border:1px solid var(
 .banner{position:fixed;left:12px;right:12px;top:64px;z-index:11;background:var(--block-a);color:#fff;border-radius:10px;padding:12px 14px;display:none}
 .notice{background:#FFF6E5;border:1px solid #F5C26B;border-radius:10px;padding:10px 12px;font-size:14px}
 .hide{display:none!important}
+/* 29 Dec: jobs by day, small Remove, finished ones folded, an update under the header */
+h2.when{font-size:15px;margin:18px 2px 8px;color:var(--todo)}
+button.link{border:0;background:none;color:var(--muted);font:inherit;font-size:14px;text-decoration:underline;padding:8px 0 0}
+details>summary{min-height:48px;display:flex;align-items:center;font-weight:600;color:var(--todo);cursor:pointer}details>summary::before{content:"▸";margin-right:8px}details[open]>summary::before{content:"▾"}
+#updateReady{display:block;width:100%;border:0;border-bottom:1px solid #F5C26B;background:#FFF6E5;color:inherit;font:inherit;font-weight:600;padding:12px}
 /* audit, 27 Dec: everything you tap is at least 48 px (gloves, ladders); device rows with worded buttons */
 button,label.primary,label.plain,.chip,input[type=text],input[type=password]{min-height:48px}
 header button{min-height:44px}
@@ -82,7 +87,7 @@ button.plain.stop{color:var(--stop);border-color:var(--stop);font-weight:600;wid
 <main id="main"></main>
 <div id="plan" class="hide"><div id="stage"><img id="img" alt="Floor plan"><svg id="pins"></svg></div></div>
 <div id="tools" class="tools hide"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="next" class="pill" aria-label="Next device to do">Next</button><button id="add" class="pill" aria-label="Add a device not on the design">Add device</button></div>
-<div id="legend" class="legend hide">○ to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b></div>
+<div id="legend" class="legend hide">○ to do <b style="color:var(--go)">✓ fitted</b> <b style="color:var(--stop)">✕ not fitted</b> <b style="color:var(--move)">◆ moved</b><div class="muted">S smoke · H heat · M multi · C call point · ♪ sounder</div></div>
 <div id="banner" class="banner" role="status" aria-live="polite"></div>
 <div id="scrim" class="scrim"></div>
 <div id="sheet" class="sheet" role="dialog" aria-modal="true"></div>

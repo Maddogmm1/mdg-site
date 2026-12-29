@@ -83,6 +83,7 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
     ${(r.readings||"").trim()?`<textarea id="vRead" placeholder="Other readings">${esc(r.readings)}</textarea>`:""}<textarea id="vSum" placeholder="${isService(job)?"Note for the office":"What you found and what you did"}" style="margin-top:8px">${esc(r.summary)}</textarea></div>
     <button class="jobnotes" id="vSign"><div class="row"><div class="grow"><div class="big">Customer's signature</div><div class="muted">${r.signature?`Signed by ${esc(r.signature.client)} at ${when(r.signature.at)}`:r.nosign?`Not signed: ${esc(r.nosign.why)}`:"The customer signs to confirm the visit and what was found"}</div></div><span aria-hidden="true">›</span></div></button>
     <p><button class="primary go" id="vFinish">${r.finished&&(r.sent||r.cloudSent)?"Send to the office again":"Finished: send to the office"}</button></p>
+    ${job.cloud&&!job.cloud.finished&&!cget("account")&&r.finished?`<p><button class="plain" id="vFile" style="width:100%">Send as a file instead</button></p>`:""}
     <p class="muted">${job.cloud?(job.cloud.finished?"Finished by the office.":unsent(r)?"Not sent yet: it goes by itself when there's signal.":r.sent?"All sent to the office.":"Goes to the office by itself as you work, whenever there's signal."):r.sent?"Last shared "+esc(dt(r.sent))+". Keep the job on this phone until the office says they have it.":"Nothing sent yet. Everything stays on this phone until you send it."}</p>`;
   $("#main").innerHTML=h;
   $("#vArrive").onclick=async()=>{if(!r.arrived){r.arrived=new Date().toISOString();await vSave();visitPage()}};
@@ -104,7 +105,8 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
   if($("#vRead"))$("#vRead").onchange=async e=>{r.readings=e.target.value.trim();await vSave()};
   $("#vSum").onchange=async e=>{r.summary=e.target.value.trim();await vSave()};
   $("#vSign").onclick=signSheet;
-  $("#vFinish").onclick=()=>finishVisit()}
+  $("#vFinish").onclick=()=>finishVisit();
+  const vf=$("#vFile");if(vf)vf.onclick=()=>sendVisit(true)}
 
 function systemPage(i){if(!isVisit(job)||!job.systems[i])return visitPage();const same=vsys===i,keepY=window.scrollY;vsys=i;remember({job:job.job,sys:i});const y=job.systems[i],r=results;$("#title").textContent=y.name+(y.building?" · "+y.building:"");
   let h=y.detail?`<div class="muted" style="margin-bottom:10px">${esc(y.detail)}</div>`:"";
@@ -389,11 +391,12 @@ function visitBody(r,id,j){return {format:VISIT_RESULTS,version:1,id,job:(j||job
 /* once a set has reached the office: its photos and signature needn't go again */
 function visitSent(r,body){r.photosSent=[...new Set([...(r.photosSent||[]),...[...(body.defects||[]),...(body.extra||[])].filter(x=>x.photo).map(x=>x.id)])];
   if(body.signature)r.signatureSent=body.signature.at}
-async function sendVisit(){const r=results;
-  if(job.cloud){if(job.cloud.finished){say("The office has finished this job already.",6000);return}
-    if(!cget("account")){say("Sign in first (Back, then Sign in): everything is kept on this phone",6000);return}
+async function sendVisit(asFile){const r=results;
+  /* QA, 29 Dec: a cloud job can also go as a file (a contractor past their last day can't sign in again) */
+  if(job.cloud&&!asFile){if(job.cloud.finished){say("The office has finished this job already.",6000);return}
+    if(!cget("account")){say("Sign in first (Back, then Sign in), or use Send as a file instead: everything is kept on this phone",7000);return}
     try{const n=await sendCloud(job,r);say(n?"Sent to the office":"Everything is sent already");visitPage()}
-    catch(e){say("Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",6000)}return}
+    catch(e){const out=!cget("account");say(out?"Not sent: "+e.message+". Kept on this phone: sign in again, or Send as a file instead.":"Not sent yet: "+e.message+". Kept on this phone; it goes when there's signal.",7000);if(out)visitPage()}return}
   const out=visitBody(r,crypto.randomUUID?crypto.randomUUID():"r"+Date.now());out.number=job.number;
   const name=`${job.number} ${job.site.name.replace(/[^\w\- ]+/g,"").slice(0,30)} - ${engineer().replace(/[^\w\- ]+/g,"")||"site"} - ${out.sent_at.slice(0,16).replace(/[:T]/g,"-")}.mdgresults`;
   const file=new File([JSON.stringify(out)],name,{type:"application/json"});

@@ -50,6 +50,13 @@ async function loadVisit(p){if(p.version>1)throw new Error(NEWER);
   await put("jobs",p.job,p);if(!await get("results",p.job))await put("results",p.job,visitBlank());
   say(`${p.number}: ${p.site.name}`);openJob(p.job)}
 
+/* 30 Dec: what happened at this site before, folded away until it's wanted */
+function pastCard(p){const vs=(p&&p.visits)||[],rs=(p&&p.readings)||[];if(!vs.length&&!rs.length)return "";
+  const day=x=>x?esc(new Date(x+"T12:00:00").toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})):"";
+  return `<details class="card" id="vPast" style="overflow-wrap:anywhere"><summary class="big" style="min-height:44px;display:flex;align-items:center">This site before</summary>
+    ${vs.map(v=>`<div style="border-top:1px solid var(--line);padding:8px 0"><b>${day(v.date)}</b>${v.who?", "+esc(v.who):""}<div>${esc(v.title)}</div>${v.text?`<div class="muted">${esc(v.text)}</div>`:""}${(v.defects||[]).length?`<div class="muted">Found: ${v.defects.map(esc).join("; ")}</div>`:""}</div>`).join("")}
+    ${rs.length?`<div style="border-top:1px solid var(--line);padding:8px 0"><b>Readings</b>${rs.map(x=>`<div>${esc(x.label)}: ${esc(x.now)} <span class="muted">on ${day(x.on)}${x.was?`, ${esc(x.was)} on ${day(x.was_on)}`:""}</span></div>`).join("")}</div>`:""}</details>`}
+
 function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;showPlan(false);$("#back").classList.remove("hide");$("#mark").classList.add("hide");
   /* 28 Dec (walkthrough): one way out of a visit, the green Finished button, which checks it first */
   $("#send").classList.add("hide");remember({job:job.job});
@@ -77,6 +84,7 @@ function visitPage(){if(!isVisit(job))return;showStatus();vsys=-1;floorIdx=-1;sh
     ${job.defects.length?`<div class="muted" style="margin-top:8px">Already known on this site:</div>${job.defects.map(d=>{const no=(r.declined||[]).find(x=>x.id===d.id);
       return `<div style="border-top:1px solid var(--line);padding:8px 0"><div>${esc(d.text)}${no?`<div class="muted">Customer declined: ${esc(no.who)}</div>`:""}</div>
       ${no?`<p style="margin:6px 0 0"><button class="plain" data-undecl="${esc(d.id)}" style="width:100%">Undo declined</button></p>`:d.status==="booked"?"":`<p style="margin:6px 0 0"><button class="plain" data-decl="${esc(d.id)}" style="width:100%">Customer declined</button></p>`}</div>`}).join("")}`:""}</div>
+    ${pastCard(job.past)}
     ${(job.on_order||[]).length?`<div class="card"><div class="big">Parts on order for this job</div>${job.on_order.map(o=>`<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc(o.number)}</b> from ${esc(o.supplier)}${o.expected?" · due "+esc(new Date(o.expected).toLocaleDateString([], {day:"numeric",month:"short"})):""}<div class="muted">${o.lines.map(esc).join("; ")}</div></div>`).join("")}</div>`:""}
     ${(job.parts||[]).length?`<div class="card"><div class="big">Parts used</div>${(r.parts||[]).length?(r.parts||[]).map((x,i)=>`<div class="row" style="border-top:1px solid var(--line);padding:8px 0"><div class="grow">${esc(x.qty)} × ${esc(x.name)}</div><button class="plain" data-delp="${i}">Remove</button></div>`).join(""):`<div class="muted">None yet. They come off your van's stock.</div>`}
     <p><button class="plain" id="vPart" style="width:100%">Add a part used</button></p></div>`:""}

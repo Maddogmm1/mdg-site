@@ -467,7 +467,7 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{})}
 /* 28 Dec: the phone's Back button (Android, and the back swipe) closes the open sheet, then goes up one level,
    the same as the page's own Back; only at the top does it leave the page. Something typed asks first. */
-const SITE_VERSION="19";     /* the same number as sw.js (a test checks) */
+const SITE_VERSION="20";     /* the same number as sw.js (a test checks) */
 /* 28 Dec: "Tell the office something's wrong": the version, the kind of phone and the last problem the page met,
    and nothing else (no names, addresses, readings or photos), shared or put in an email the engineer sends */
 let lastProblem="";
